@@ -97,9 +97,15 @@ dependencies {
     // ESC/POS jar above drives the receipt printers; the two speak different languages
     // and neither can stand in for the other - see TscPrinter.
     implementation(files("libs/tscsdk.jar"))
+    // POS printer SDK (posprinterconnectandsendsdk, 2019-04-22) - for the RPT-260IV
+    // and other printers on its supported USB vendor list. See PosSdkPrinter.
+    implementation(files("libs/posprinterconnectandsendsdk.jar"))
     implementation(libs.androidx.swiperefreshlayout)
     implementation(libs.androidx.biometric)
     implementation(libs.zxing.core)
+    // Mobile Reports: a small read-only web server phones on the shop network read
+    // reports from - see lanreport/ReportServer.
+    implementation(libs.nanohttpd)
     implementation(libs.usb.serial.android)
     testImplementation(libs.junit)
     androidTestImplementation(platform(libs.androidx.compose.bom))
@@ -114,7 +120,3 @@ dependencies {
     debugImplementation(libs.androidx.compose.ui.test.manifest)
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
-
-// >> GIT_ALL_IN_ONE:preBuildStartApi
-tasks.named("preBuild") { dependsOn(rootProject.tasks.named("startApi")) }
-// << GIT_ALL_IN_ONE:preBuildStartApi
