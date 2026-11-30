@@ -161,6 +161,30 @@
                 android:textColor="@color/text_secondary"
                 android:visibility="gone" />
 
+            <!-- Printer model: which SDK prints to it - see PrinterEngine. Hidden for the
+                 barcode (TSC) printer, which has its own SDK. -->
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/tilPrinterModel"
+                style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:hint="Printer Model"
+                app:startIconDrawable="@android:drawable/ic_menu_info_details"
+                app:boxCornerRadiusTopStart="12dp"
+                app:boxCornerRadiusTopEnd="12dp"
+                app:boxCornerRadiusBottomStart="12dp"
+                app:boxCornerRadiusBottomEnd="12dp">
+
+                <com.google.android.material.textfield.MaterialAutoCompleteTextView
+                    android:id="@+id/actvPrinterModel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="none"
+                    android:maxLines="1"
+                    android:textSize="16sp" />
+            </com.google.android.material.textfield.TextInputLayout>
+
             <!-- Paper width. Hidden as a BLOCK - caption and radios together - for a
                  printer whose stock is not a roll width: a label printer's stock is a
                  width AND a height AND a gap, and those are asked on the Barcode screen

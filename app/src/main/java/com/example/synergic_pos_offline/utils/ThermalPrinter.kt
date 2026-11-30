@@ -474,6 +474,34 @@ object ThermalPrinter {
         return TscPrinter.send(context, bytes, config, job)
     }
 
+    /**
+     * One attempt through [PosSdkPrinter]. The standard SDK's port is closed first so
+     * the two never hold the same printer at once, and the bill-only printer lock
+     * applies here exactly as on the standard path.
+     */
+    private fun runPosSdkJob(context: Context, receipt: Bitmap, config: Config): Attempt {
+        runCatching { Print.PortClose() }
+        openPort = null
+        PrintLog.d(context, TAG, "printing through the POS printer SDK")
+        if (ApprovedPrinter.ENABLED && config.isLocked) {
+            val identity = ApprovedPrinter.identify(context, config)
+            PrintLog.d(context, TAG, "printer identity: $identity")
+            if (!ApprovedPrinter.accepts(identity)) {
+                return Attempt(Result.Failure(ApprovedPrinter.refusal(identity)), retryable = false)
+            }
+        }
+        val scaled = scaleToPaper(receipt, config.paperDots)
+        return try {
+            val (result, retryable) = PosSdkPrinter.send(context, scaled, config)
+            Attempt(result, retryable)
+        } catch (e: Exception) {
+            PrintLog.d(context, TAG, "POS SDK EXCEPTION: ${e.javaClass.simpleName}: ${e.message}")
+            Attempt(Result.Failure(e.message ?: "Printer SDK error"), retryable = false)
+        } finally {
+            if (scaled !== receipt) scaled.recycle()
+        }
+    }
+
     private fun sendWithRetry(context: Context, receipt: Bitmap, config: Config): Result {
         var last: Result = Result.Failure("Cannot reach printer at ${config.ip}:${config.port}")
         repeat(JOB_ATTEMPTS) { attempt ->
@@ -491,6 +519,10 @@ object ThermalPrinter {
     }
 
     private fun runJob(context: Context, receipt: Bitmap, config: Config): Attempt {
+        // The RPT-260IV and other printers the POS printer SDK supports go through that
+        // SDK instead - see PrinterEngine. Everything else continues below, unchanged.
+        if (PrinterEngine.usesPosSdk(context, config)) return runPosSdkJob(context, receipt, config)
+
         val portKey = "${config.connection}:${config.ip}"
         // A Bluetooth port the last job left open on this same printer - see
         // [keepPortOpen]. Reusing it skips the SDP lookup and RFCOMM connect, which is

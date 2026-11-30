@@ -97,6 +97,9 @@ dependencies {
     // ESC/POS jar above drives the receipt printers; the two speak different languages
     // and neither can stand in for the other - see TscPrinter.
     implementation(files("libs/tscsdk.jar"))
+    // POS printer SDK (posprinterconnectandsendsdk, 2019-04-22) - for the RPT-260IV
+    // and other printers on its supported USB vendor list. See PosSdkPrinter.
+    implementation(files("libs/posprinterconnectandsendsdk.jar"))
     implementation(libs.androidx.swiperefreshlayout)
     implementation(libs.androidx.biometric)
     implementation(libs.zxing.core)

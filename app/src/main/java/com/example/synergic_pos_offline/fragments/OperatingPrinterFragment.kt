@@ -28,6 +28,7 @@ import androidx.core.content.ContextCompat
 import com.example.synergic_pos_offline.R
 import com.example.synergic_pos_offline.database.OperatingPrinterDao
 import com.example.synergic_pos_offline.database.PrinterDao
+import com.example.synergic_pos_offline.utils.PrinterEngine
 import com.example.synergic_pos_offline.utils.ThemeManager
 import com.example.synergic_pos_offline.utils.ThermalPrinter
 import com.example.synergic_pos_offline.utils.UsbPrinters
@@ -281,9 +282,19 @@ class OperatingPrinterFragment : DataTableFragment() {
          * be asking for a number that nothing reads and that cannot describe the stock
          * anyway.
          */
+        // Printer Model - which SDK prints to it (see PrinterEngine). A receipt question,
+        // like paper width: the barcode (TSC) printer has its own SDK.
+        val tilModel = view.findViewById<TextInputLayout>(R.id.tilPrinterModel)
+        val actvModel = view.findViewById<MaterialAutoCompleteTextView>(R.id.actvPrinterModel)
+        val modelLabels = PrinterEngine.CHOICES.keys.toList()
+        actvModel.setAdapter(com.example.synergic_pos_offline.utils.Dropdowns.adapter(ctx, modelLabels))
+        val savedModel = PrinterEngine.choiceFor(ctx, existing?.printerType.orEmpty(), existing?.value)
+        actvModel.setText(PrinterEngine.CHOICES.entries.firstOrNull { it.value == savedModel }?.key ?: modelLabels.first(), false)
+
         fun showPaperFor(purpose: String?) {
             llPaperWidth.visibility =
                 if (OperatingPrinterDao.usesPaperWidth(purpose)) View.VISIBLE else View.GONE
+            tilModel.visibility = llPaperWidth.visibility
         }
 
         actvCombo.setOnItemClickListener { _, _, position, _ ->
@@ -409,6 +420,10 @@ class OperatingPrinterFragment : DataTableFragment() {
 
             val isDefault = swDefault.isChecked
             val paperMm = if (rb58mm.isChecked) 58 else 80
+            PrinterEngine.save(
+                ctx, type, value,
+                PrinterEngine.CHOICES[actvModel.text?.toString()?.trim()] ?: PrinterEngine.AUTO
+            )
 
             if (existing == null) {
                 val id = dao.insert(name, printer.slNo, printer.purpose, value, paperMm, isDefault)
