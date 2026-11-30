@@ -370,6 +370,68 @@ class TsplLabelTest {
         assertTrue(printed.endsWith("."))
     }
 
+    // ---- A sticker smaller than the reference (40 x 15mm) -------------------
+
+    private fun small(name: String, price: Double? = null, shop: String = "HOTEL SAGAR", code: String = "2945545051323") =
+        String(
+            TsplLabel.build(
+                productName = name, code = code, price = price, copies = 1,
+                widthMm = 40, heightMm = 15, gapMm = 3, across = 1, shopName = shop
+            ),
+            Charsets.ISO_8859_1
+        )
+
+    /** Each drawn row as (top, bottom, left, right) in dots, from the commands alone. */
+    private fun rows(tspl: String): List<IntArray> {
+        val cell = mapOf("1" to (8 to 12), "2" to (12 to 20), "3" to (16 to 24))
+        val texts = Regex("""TEXT (\d+),(\d+),"(\d)",0,1,1,"([^"]*)"""").findAll(tspl).map { m ->
+            val (w, h) = cell.getValue(m.groupValues[3])
+            val x = m.groupValues[1].toInt(); val y = m.groupValues[2].toInt()
+            intArrayOf(y, y + h, x, x + m.groupValues[4].length * w)
+        }
+        val bars = Regex("""BARCODE (\d+),(\d+),"128",(\d+),""").findAll(tspl).map { m ->
+            val x = m.groupValues[1].toInt(); val y = m.groupValues[2].toInt()
+            intArrayOf(y, y + m.groupValues[3].toInt(), x, x)
+        }
+        return (texts + bars).sortedBy { it[0] }.toList()
+    }
+
+    /** The label that reached paper overlapped: shop name, product name and bars on top of each other. */
+    @Test
+    fun `on a 40x15 label no two rows overlap`() {
+        listOf(null, 120.0).forEach { price ->
+            val r = rows(small("MASALA TOAST SANDWICH", price))
+            r.zipWithNext().forEach { (a, b) ->
+                assertTrue("price=$price: row at ${a[0]}..${a[1]} runs into row at ${b[0]}", a[1] <= b[0])
+            }
+        }
+    }
+
+    @Test
+    fun `on a 40x15 label everything stays inside the sticker`() {
+        listOf(null, 120.0).forEach { price ->
+            rows(small("MASALA TOAST SANDWICH", price)).forEach { row ->
+                assertTrue("price=$price: bottom ${row[1]} past 120 dots", row[1] <= 15 * 8)
+                assertTrue("price=$price: right ${row[3]} past 320 dots", row[3] <= 40 * 8)
+            }
+        }
+    }
+
+    /** A long name is fitted - smaller font or two lines - and never runs off the edge. */
+    @Test
+    fun `a long name on a 40x15 label never runs past the edge`() {
+        val tspl = small("SPECIAL PANEER BUTTER MASALA WITH EXTRA CHEESE")
+        rows(tspl).forEach { assertTrue("right ${it[3]} past 320", it[3] <= 320) }
+        assertTrue(tspl, tspl.contains("SPECIAL PANEER"))
+    }
+
+    /** The usual 50 x 25mm stock keeps the proven layout exactly. */
+    @Test
+    fun `the reference stock is unchanged by the compact layout`() {
+        val tspl = build(name = "MASALA TOAST SANDWICH", price = 120.0)
+        assertTrue(tspl, tspl.contains("""TEXT 24,28,"2",0,1,1,"MASALA TOAST SANDWICH""""))
+    }
+
     /** A quote in a product name would close the TSPL string argument early. */
     @Test
     fun `quotes in a name cannot break out of the command`() {

@@ -65,7 +65,16 @@ class AppSettingsDao(context: Context) {
          */
         val modeDineIn: Boolean = true,
         val modeTakeaway: Boolean = true,
-        val modeQsr: Boolean = true
+        val modeQsr: Boolean = true,
+        /**
+         * RUPEE-WISE QUANTITY - grocery only.
+         *
+         * A loose item can be sold by the amount the customer asks for ("₹50 of
+         * sugar") and the quantity worked out from the rate, instead of the cashier
+         * doing the division in their head. Off by default, so a till that has never
+         * heard of it sells exactly as before.
+         */
+        val rupeeWiseQuantity: Boolean = false
     )
 
     fun load(): AppSettings {
@@ -86,7 +95,8 @@ class AppSettingsDao(context: Context) {
             tableSplit = m[KEY_TABLE_SPLIT]?.toBool() ?: false,
             modeDineIn = m[KEY_MODE_DINE_IN]?.toBool() ?: true,
             modeTakeaway = m[KEY_MODE_TAKEAWAY]?.toBool() ?: true,
-            modeQsr = m[KEY_MODE_QSR]?.toBool() ?: true
+            modeQsr = m[KEY_MODE_QSR]?.toBool() ?: true,
+            rupeeWiseQuantity = m[KEY_RUPEE_WISE_QUANTITY]?.toBool() ?: false
         )
     }
 
@@ -107,6 +117,7 @@ class AppSettingsDao(context: Context) {
         upsertAppSetting(KEY_MODE_DINE_IN, s.modeDineIn.b())
         upsertAppSetting(KEY_MODE_TAKEAWAY, s.modeTakeaway.b())
         upsertAppSetting(KEY_MODE_QSR, s.modeQsr.b())
+        upsertAppSetting(KEY_RUPEE_WISE_QUANTITY, s.rupeeWiseQuantity.b())
         helper.regroupAppSettingsByType()
         com.example.synergic_pos_offline.utils.SettingsCache.storeFromDb(appContext, "App settings save (type A)")
     }
@@ -227,5 +238,6 @@ class AppSettingsDao(context: Context) {
         const val KEY_MODE_DINE_IN = "Mode Dine In"
         const val KEY_MODE_TAKEAWAY = "Mode Take Away"
         const val KEY_MODE_QSR = "Mode QSR"
+        const val KEY_RUPEE_WISE_QUANTITY = "Rupee Wise Quantity"
     }
 }

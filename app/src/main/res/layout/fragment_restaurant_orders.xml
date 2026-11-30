@@ -371,7 +371,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:layout_marginStart="10dp"
-                    android:hint="Search / scan"
+                    android:hint="Scan barcode or search Product ID"
                     app:startIconDrawable="@android:drawable/ic_menu_search"
                     app:boxCornerRadiusTopStart="10dp"
                     app:boxCornerRadiusTopEnd="10dp"
@@ -379,6 +379,31 @@
                     app:boxCornerRadiusBottomEnd="10dp">
                     <com.google.android.material.textfield.TextInputEditText
                         android:id="@+id/etProductSearch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:inputType="number"
+                        android:imeOptions="actionSearch"
+                        android:maxLines="1"
+                        android:textSize="14sp" />
+                </com.google.android.material.textfield.TextInputLayout>
+
+                <!-- Two boxes, the same split as the grocery sale screen: the box above
+                     only matches a dish's id/SKU, this one only its name, and a scan
+                     resolves in either - see RestaurantOrdersFragment#setupProductSection. -->
+                <com.google.android.material.textfield.TextInputLayout
+                    style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox.Dense"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:hint="Scan barcode or search product name"
+                    app:startIconDrawable="@android:drawable/ic_menu_search"
+                    app:boxCornerRadiusTopStart="10dp"
+                    app:boxCornerRadiusTopEnd="10dp"
+                    app:boxCornerRadiusBottomStart="10dp"
+                    app:boxCornerRadiusBottomEnd="10dp">
+                    <com.google.android.material.textfield.TextInputEditText
+                        android:id="@+id/etProductSearchName"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:inputType="text"

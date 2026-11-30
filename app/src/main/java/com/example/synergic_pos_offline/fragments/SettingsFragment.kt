@@ -114,7 +114,20 @@ class SettingsFragment : Fragment() {
             e("Report Language", "Language", printLanguage, match = "PRINT LANGUAGE"),
             e("App Language", "Language", printLanguage, match = "APP LANGUAGE"),
             e("Screen Language", "Language", printLanguage, match = "APP LANGUAGE")
-        ) + restaurantAppSettings(app)
+        ) + restaurantAppSettings(app) + groceryAppSettings(app)
+    }
+
+    /**
+     * Grocery-only App Settings toggles - searchable only in Grocery mode, the one
+     * mode that shows them. A blank cached mode is Grocery, the default.
+     */
+    private fun groceryAppSettings(app: () -> Fragment): List<SettingEntry> {
+        val mode = SettingsCache.value(requireContext(), "G", "Mode")
+        if (mode == "R" || mode == "C") return emptyList()
+        return listOf(
+            SettingEntry("Rupee Wise Quantity", "App Settings", app),
+            SettingEntry("Sell by Amount", "App Settings", app, match = "Rupee Wise Quantity")
+        )
     }
 
     /** Restaurant-only App Settings toggles — searchable only when Mode = Restaurant. */

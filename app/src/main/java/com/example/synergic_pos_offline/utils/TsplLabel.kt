@@ -280,9 +280,17 @@ object TsplLabel {
         // prints again underneath this one.
         out.line("CLS")
 
+        // A STICKER SMALLER THAN THE REFERENCE gets the compact layout. Scaling the
+        // reference down moves the rows closer together but cannot shrink the printer's
+        // bitmap fonts or its bars, so on a 40 x 15mm label the shop name, the product
+        // name and the barcode were drawn on top of one another. The usual 50 x 25mm
+        // stock - and anything bigger - keeps the proven layout exactly as it was.
+        val compact = sx < 1f || sy < 1f
         repeat(fill) { column ->
+            val originX = column * (stickerDots + hGapDots)
             out.append(
-                sticker(column * (stickerDots + hGapDots), sx, sy, productName, code, price, mrp, shopName)
+                if (compact) compactSticker(originX, stickerDots, heightDots, productName, code, price, mrp, shopName)
+                else sticker(originX, sx, sy, productName, code, price, mrp, shopName)
             )
         }
 
@@ -398,6 +406,127 @@ object TsplLabel {
     }
 
     /**
+     * One sticker on stock SMALLER than the 50 x 25mm reference - a 40 x 15mm roll, say -
+     * laid out in real dots rather than scaled from the reference.
+     *
+     * Every row is stacked by the height its font ACTUALLY prints at, so no two rows can
+     * overlap however small the label: shop name, product name, bars, digits, price, top
+     * to bottom. When the height will not take them all at full size, fonts step down -
+     * the digits first, then the name - and as a last resort the shop's name is left off,
+     * rather than squeezing the bars below what a hand scanner reads ([MIN_BAR_HEIGHT]).
+     *
+     * A long product name is fitted, not just cut: the medium font, then the small one,
+     * then two lines of the small one where the height allows, and only then cut short
+     * with a full stop at the safe edge.
+     */
+    private fun compactSticker(
+        originX: Int,
+        widthDots: Int,
+        heightDots: Int,
+        productName: String,
+        code: String,
+        price: Double?,
+        mrp: Double?,
+        shopName: String
+    ): String {
+        // Margins in proportion to the reference's 3mm / 3.5mm, never below 1mm - the
+        // die-cut's rounded corners and the roll's drift still need their room.
+        val marginX = maxOf(8, widthDots * REF_MARGIN_X / REF_STICKER_WIDTH)
+        val marginY = maxOf(8, heightDots * REF_MARGIN_Y / REF_HEIGHT * 3 / 4)
+        val left = marginX
+        val safeWidth = (widthDots - 2 * marginX).coerceAtLeast(FONT_SMALL_W)
+        val usableHeight = heightDots - 2 * marginY
+        fun centred(w: Int) = originX + left + ((safeWidth - w) / 2).coerceAtLeast(0)
+        // The name is flush left, so it alone reaches the right edge - kept back from it
+        // in proportion, for the same registration drift as on the reference stock.
+        val nameWidth = safeWidth - minOf(NAME_RIGHT_ALLOWANCE, widthDots / 12)
+
+        val trimmedCode = code.trim()
+        val cleanName = productName.replace('"', '\'').trim()
+        val hasShop = shopName.isNotBlank()
+        val showBoth = price != null && mrp != null && kotlin.math.abs(mrp - price) > 0.001
+        val priceText = when {
+            showBoth -> "MRP:${money(mrp!!)}"
+            price != null -> "PRICE:${money(price)}"
+            else -> null
+        }
+
+        data class Font(val id: String, val w: Int, val h: Int)
+        val small = Font(FONT_SMALL, FONT_SMALL_W, FONT_SMALL_H)
+        val medium = Font(FONT_MEDIUM, FONT_MEDIUM_W, FONT_MEDIUM_H)
+        val large = Font(FONT_LARGE, FONT_LARGE_W, FONT_LARGE_H)
+
+        /** The name as it will print: its font and one or two lines. */
+        fun nameLines(font: Font, allowTwo: Boolean): List<String>? {
+            val perLine = nameWidth / font.w
+            if (perLine <= 0) return null
+            if (cleanName.length <= perLine) return listOf(cleanName)
+            if (!allowTwo) return null
+            // Two lines, broken at the last space that fits; the second line cut if needed.
+            val cut = cleanName.lastIndexOf(' ', perLine).takeIf { it > 0 } ?: perLine
+            val first = cleanName.substring(0, cut).trimEnd()
+            val rest = cleanName.substring(cut).trim()
+            return listOf(first, clip(rest, nameWidth, font.w))
+        }
+
+        // The candidate layouts, roomiest first. Each is (shop?, name font, two lines?,
+        // digits font); the first that leaves the bars their minimum height is used.
+        data class Plan(val shop: Boolean, val name: Font, val lines: List<String>, val digits: Font)
+        val candidates = mutableListOf<Plan>()
+        for (withShop in listOf(hasShop, false).distinct()) {
+            for (digitsFont in listOf(large, medium, small)) {
+                nameLines(medium, false)?.let { candidates += Plan(withShop, medium, it, digitsFont) }
+                nameLines(small, false)?.let { candidates += Plan(withShop, small, it, digitsFont) }
+                nameLines(small, true)?.let { candidates += Plan(withShop, small, it, digitsFont) }
+            }
+        }
+        fun barsRoom(p: Plan): Int {
+            var used = 0
+            if (p.shop) used += small.h + COMPACT_ROW_GAP
+            used += p.lines.size * p.name.h + (p.lines.size - 1) * 2 + COMPACT_ROW_GAP
+            used += COMPACT_ROW_GAP + p.digits.h
+            if (priceText != null) used += COMPACT_ROW_GAP + medium.h
+            return usableHeight - used
+        }
+        val plan = candidates.firstOrNull { barsRoom(it) >= MIN_BAR_HEIGHT }
+            // Nothing fits even at its smallest: smallest everything, a one-line name cut
+            // to the edge, and the bars floored at the scanner minimum.
+            ?: Plan(false, small, listOf(clip(cleanName, nameWidth, small.w)), small)
+        val barsHeight = barsRoom(plan).coerceAtLeast(MIN_BAR_HEIGHT)
+
+        val out = StringBuilder()
+        var y = marginY
+        if (plan.shop) {
+            val shop = clip(shopName.uppercase(), safeWidth, small.w)
+            out.text(centred(shop.length * small.w), y, small.id, shop)
+            y += small.h + COMPACT_ROW_GAP
+        }
+        plan.lines.forEachIndexed { i, line ->
+            out.text(originX + left, y, plan.name.id, line)
+            y += plan.name.h + if (i < plan.lines.lastIndex) 2 else COMPACT_ROW_GAP
+        }
+
+        // Bars at the reference width when they fit across the label, thinner when not.
+        val narrow = if (barcodeWidthDots(trimmedCode) <= safeWidth) BAR_NARROW else 1
+        val barsWidth = barcodeWidthDots(trimmedCode) / BAR_NARROW * narrow
+        out.barcode(centred(barsWidth), y, symbologyFor(code), barsHeight, trimmedCode, narrow)
+        y += barsHeight + COMPACT_ROW_GAP
+
+        val digits = clip(trimmedCode, safeWidth, plan.digits.w)
+        out.text(centred(digits.length * plan.digits.w), y, plan.digits.id, digits)
+        y += plan.digits.h + COMPACT_ROW_GAP
+
+        if (priceText != null) {
+            val p = clip(priceText, safeWidth, medium.w)
+            out.text(centred(p.length * medium.w), y, medium.id, p)
+        }
+        return out.toString()
+    }
+
+    /** Clear space between rows on the compact layout - under half a millimetre. */
+    private const val COMPACT_ROW_GAP = 3
+
+    /**
      * Roughly how wide the Code 128 symbol for [code] prints, in dots - enough to centre
      * the bars on the sticker, which is all it is used for.
      *
@@ -472,8 +601,8 @@ object TsplLabel {
      * reliably resolves.
      */
     private fun StringBuilder.barcode(
-        x: Int, y: Int, type: String, height: Int, content: String
-    ) = line("BARCODE $x,$y,\"$type\",$height,0,0,$BAR_NARROW,$BAR_NARROW,\"$content\"")
+        x: Int, y: Int, type: String, height: Int, content: String, narrow: Int = BAR_NARROW
+    ) = line("BARCODE $x,$y,\"$type\",$height,0,0,$narrow,$narrow,\"$content\"")
 
     /** The narrow bar, in dots - and with it the whole symbol's width. */
     private const val BAR_NARROW = 2

@@ -1107,6 +1107,8 @@ class RestaurantOrdersFragment : Fragment(), TitledScreen {
         // would float over whatever replaces this screen.
         suggestions?.release()
         suggestions = null
+        suggestionsName?.release()
+        suggestionsName = null
         // A load already queued or running has nothing left to apply its result
         // to; shutdownNow() drops what is queued and interrupts what is running
         // rather than leaving it to finish into a torn-down screen.
@@ -3345,6 +3347,9 @@ class RestaurantOrdersFragment : Fragment(), TitledScreen {
      */
     private var suggestions: com.example.synergic_pos_offline.utils.SearchSuggestions? = null
 
+    /** The Name box's own dropdown - [suggestions] is the Product ID box's. */
+    private var suggestionsName: com.example.synergic_pos_offline.utils.SearchSuggestions? = null
+
     /**
      * One menu item as a suggestion row.
      *
@@ -3580,7 +3585,12 @@ class RestaurantOrdersFragment : Fragment(), TitledScreen {
                 refreshProducts?.invoke()
                 // New counts are new suggestion rows (the Low/Out badge) - built now,
                 // not on the next key typed.
-                view?.post { if (isAdded) suggestions?.prepare(suggestionPool()) }
+                view?.post {
+                    if (isAdded) {
+                        suggestions?.prepare(suggestionPool())
+                        suggestionsName?.prepare(suggestionPool())
+                    }
+                }
             }
         }
     }
@@ -3958,12 +3968,21 @@ class RestaurantOrdersFragment : Fragment(), TitledScreen {
         val ctx = requireContext()
         val accent = ThemeManager.getThemeColor(ctx)
 
+        // TWO BOXES, THE GROCERY SALE SCREEN'S SPLIT. [etSearch] is the Product ID box
+        // (id/SKU and barcode), [etSearchName] the Name box (name and barcode). Both
+        // narrow the menu together while either holds text, and focusing one empties
+        // the other - see PosBillingFragment's own [applyFilter]/[attachScanner], which
+        // this mirrors so the two trades search the same way.
         val etSearch = root.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etProductSearch)
+        val etSearchName = root.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etProductSearchName)
         val llCats = root.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rvProductCategories)
         val rv = root.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rvProductGrid)
 
         var selectedCat = "All"
+        /** The Product ID box's text - matched against id, SKU and barcode. */
         var query = ""
+        /** The Name box's text - matched against name and barcode. */
+        var queryName = ""
 
         // Only when there is something TO clear. setText() fires the watcher below
         // whether or not the text actually changes, and that watcher refilters the
@@ -3972,7 +3991,10 @@ class RestaurantOrdersFragment : Fragment(), TitledScreen {
         // taps was paying for a refilter (a full re-sort of the whole menu, under
         // "All") that changed nothing on screen - which is exactly why adding felt
         // slower there than in one course.
-        fun clearSearchIfAny() { if (!etSearch.text.isNullOrEmpty()) etSearch.setText("") }
+        fun clearSearchIfAny() {
+            if (!etSearch.text.isNullOrEmpty()) etSearch.setText("")
+            if (!etSearchName.text.isNullOrEmpty()) etSearchName.setText("")
+        }
 
         // Resolves a scanned code to one dish and puts it on the order - the same
         // Direct Add to Cart rule and quantity popup a tapped tile goes through,
@@ -4080,14 +4102,17 @@ class RestaurantOrdersFragment : Fragment(), TitledScreen {
 
         refreshProducts = {
             val q = query.trim().lowercase()
+            val qn = queryName.trim().lowercase()
             val source = if (selectedCat == "All") sortedAll() else allProducts
-            val matching = if (q.isEmpty() && selectedCat == "All") source else source.filter {
+            val matching = if (q.isEmpty() && qn.isEmpty() && selectedCat == "All") source else source.filter {
                 (selectedCat == "All" || it.product.category == selectedCat) &&
-                    // Name, SKU (serial number), and barcode only - no HSN.
-                    // ignoreCase rather than a lower-cased copy of every name on every
-                    // refilter - 5,000 new strings a pass on a big menu.
-                    (q.isEmpty() || it.product.name.contains(q, ignoreCase = true) ||
-                        it.product.sku.contains(q) || it.barcode.contains(q))
+                    // The ID box: SKU (serial number) and barcode - no name, no HSN.
+                    (q.isEmpty() || it.product.sku.contains(q) || it.barcode.contains(q)) &&
+                    // The Name box: name and barcode. ignoreCase rather than a
+                    // lower-cased copy of every name on every refilter - 5,000 new
+                    // strings a pass on a big menu. Barcode in both, since a scan is
+                    // not something the operator chose a box for.
+                    (qn.isEmpty() || it.product.name.contains(qn, ignoreCase = true) || it.barcode.contains(qn))
             }
             // UNDER "ALL", THE MENU IS GROUPED BY COURSE - in the tab order.
             //
@@ -4108,102 +4133,139 @@ class RestaurantOrdersFragment : Fragment(), TitledScreen {
             pager.set(matching)
         }
 
-        // Typing does two things at once: it narrows the menu behind, as it always
-        // has, and it drops the best few matches out of the box itself. The grid is
-        // still the answer; the list is the shortcut to the top of it, which matters
-        // on a menu deep enough that a match can be three rows below the fold.
-        suggestions = com.example.synergic_pos_offline.utils.SearchSuggestions(
-            ctx, etSearch, accent
-        ) { picked ->
-            // Picking a suggestion does exactly what tapping its tile does - the same
-            // Direct Add to Cart rule, the same quantity popup when it is off - so an
-            // item cannot come onto the order by a different route than the grid's.
-            allProducts.firstOrNull { it.product.id == picked.id }?.let { gp ->
-                onProductPicked(sectionPriced(gp)) { clearSearchIfAny() }
+        // ONE BOX'S WIRING, run once for each of the two boxes. Everything below used
+        // to be written out for the single combined box; it is the same code, now
+        // given the box, its own dropdown mode, the OTHER box, and which query it
+        // feeds - exactly the shape of PosBillingFragment#wireSearchField.
+        fun wireBox(
+            field: com.google.android.material.textfield.TextInputEditText,
+            mode: com.example.synergic_pos_offline.utils.SearchSuggestions.Mode,
+            other: com.google.android.material.textfield.TextInputEditText,
+            setQuery: (String) -> Unit
+        ): com.example.synergic_pos_offline.utils.SearchSuggestions {
+            // Typing does two things at once: it narrows the menu behind, as it always
+            // has, and it drops the best few matches out of the box itself. The grid is
+            // still the answer; the list is the shortcut to the top of it, which matters
+            // on a menu deep enough that a match can be three rows below the fold.
+            // The dropdown keeps to the box's own rule - see [SearchSuggestions.Mode] -
+            // so a number in a dish's NAME cannot surface it in the ID box.
+            val box = com.example.synergic_pos_offline.utils.SearchSuggestions(
+                ctx, field, accent, mode
+            ) { picked ->
+                // Picking a suggestion does exactly what tapping its tile does - the same
+                // Direct Add to Cart rule, the same quantity popup when it is off - so an
+                // item cannot come onto the order by a different route than the grid's.
+                allProducts.firstOrNull { it.product.id == picked.id }?.let { gp ->
+                    onProductPicked(sectionPriced(gp)) { clearSearchIfAny() }
+                }
             }
+
+            // A scanned barcode that names one item goes straight onto the order, down the
+            // same path a tapped tile takes - Direct Add to Cart and the quantity popup
+            // both apply exactly as they do off the grid. Posted, because it fires from
+            // inside the search box's own watcher and empties that box as its first act.
+            box.onExactCode = { scanned ->
+                allProducts.firstOrNull { it.product.id == scanned.id }?.let { gp ->
+                    field.post { onProductPicked(sectionPriced(gp)) { clearSearchIfAny() } }
+                }
+            }
+            // Named, not a bare trailing lambda, so the gun's own key handling below
+            // can detach it around the buffer-management clears it does internally -
+            // see [ScanState.clearFieldQuietly].
+            // The grid follows the typing once it pauses, not on every key. Refiltering
+            // re-lays every tile on screen, and doing that between one key and the next is
+            // what held each letter back from appearing in the box.
+            val refilter = Runnable { if (view != null) refreshProducts?.invoke() }
+            val watcher = field.addTextChangedListener {
+                val text = it?.toString().orEmpty()
+                setQuery(text)
+                field.removeCallbacks(refilter)
+                field.postDelayed(refilter, SEARCH_REFILTER_DELAY_MS)
+                // Suggested from the WHOLE menu, not the open category: someone who types
+                // a dish name has named the dish, and hiding it because a different course
+                // is selected would be answering a question they did not ask. The rows are
+                // built once per menu read, not once per key - see [suggestionPool].
+                box.update(text, suggestionPool())
+            }
+            // FOCUS WITHOUT THE KEYBOARD, the same split the grocery sale screen's own
+            // search box makes - see PosBillingFragment.attachScanner's own note. This
+            // screen holds the ID box focused from the moment it is reached (see
+            // onResume), and focus alone raising a keyboard over the floor plan and
+            // the menu on every visit is not what that focus is for; a deliberate tap
+            // on the field still asks for one.
+            field.showSoftInputOnFocus = false
+            field.setOnClickListener {
+                field.showSoftInputOnFocus = true
+                (ctx.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
+                    as? android.view.inputmethod.InputMethodManager)
+                    ?.showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+            }
+            field.setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) {
+                    // The two boxes never both hold a query - a leftover one in the
+                    // other box would go on narrowing the menu invisibly. Focusing
+                    // this one is the switch to it, so the other empties now.
+                    other.takeIf { it.text?.isNotEmpty() == true }?.setText("")
+                } else {
+                    // A search that has been left behind must not float over the next
+                    // screen, and back to silent so the NEXT visit is as quiet as this one.
+                    field.showSoftInputOnFocus = false
+                    box.dismiss()
+                }
+            }
+            // The gun, read before the field - see [ScanState]. Left alone, its
+            // thirteen digits would land in the box one at a time, refiltering the
+            // whole menu on every one of them; this reads them at the key-event level
+            // instead, the same way the grocery sale screen's own search box does.
+            val scanState = ScanState(field, watcher, setQuery, ::resolveScannedCode, box)
+            field.setOnKeyListener { _, keyCode, event ->
+                if (event.action != android.view.KeyEvent.ACTION_DOWN) return@setOnKeyListener false
+                // Up/down steers the dropdown instead of moving the cursor through
+                // empty air - see PosBillingFragment.attachScanner's own note. Enter
+                // picks whatever row that left highlighted first, and only falls
+                // through to the gun's own Enter handling when nothing is highlighted.
+                when (keyCode) {
+                    android.view.KeyEvent.KEYCODE_DPAD_DOWN -> box.moveSelection(1)
+                    android.view.KeyEvent.KEYCODE_DPAD_UP -> box.moveSelection(-1)
+                    android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER ->
+                        box.confirmSelection() || scanState.onKeyDown(keyCode, event)
+                    else -> scanState.onKeyDown(keyCode, event)
+                }
+            }
+            // The keyboard's Search key, and the Enter a hardware scanner sends after a
+            // barcode: the query is finished either way, so the keyboard goes and the menu
+            // - filtered to what was asked for - is left uncovered.
+            field.setOnEditorActionListener { _, actionId, event ->
+                val done = actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH ||
+                    actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE ||
+                    event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER
+                if (done) { box.dismiss(); box.hideKeyboard() }
+                done
+            }
+            return box
         }
 
-        // A scanned barcode that names one item goes straight onto the order, down the
-        // same path a tapped tile takes - Direct Add to Cart and the quantity popup
-        // both apply exactly as they do off the grid. Posted, because it fires from
-        // inside the search box's own watcher and empties that box as its first act.
-        suggestions?.onExactCode = { scanned ->
-            allProducts.firstOrNull { it.product.id == scanned.id }?.let { gp ->
-                etSearch.post { onProductPicked(sectionPriced(gp)) { clearSearchIfAny() } }
-            }
-        }
-        // Named, not a bare trailing lambda, so the gun's own key handling below
-        // can detach it around the buffer-management clears it does internally -
-        // see [ScanState.clearFieldQuietly].
-        // The grid follows the typing once it pauses, not on every key. Refiltering
-        // re-lays every tile on screen, and doing that between one key and the next is
-        // what held each letter back from appearing in the box.
-        val refilter = Runnable { if (view != null) refreshProducts?.invoke() }
-        val watcher = etSearch.addTextChangedListener {
-            query = it?.toString().orEmpty()
-            etSearch.removeCallbacks(refilter)
-            etSearch.postDelayed(refilter, SEARCH_REFILTER_DELAY_MS)
-            // Suggested from the WHOLE menu, not the open category: someone who types
-            // a dish name has named the dish, and hiding it because a different course
-            // is selected would be answering a question they did not ask. The rows are
-            // built once per menu read, not once per key - see [suggestionPool].
-            suggestions?.update(query, suggestionPool())
-        }
-        // FOCUS WITHOUT THE KEYBOARD, the same split the grocery sale screen's own
-        // search box makes - see PosBillingFragment.attachScanner's own note. This
-        // screen holds the box focused from the moment it is reached (see
-        // onResume), and focus alone raising a keyboard over the floor plan and
-        // the menu on every visit is not what that focus is for; a deliberate tap
-        // on the field still asks for one.
-        etSearch.showSoftInputOnFocus = false
-        etSearch.setOnClickListener {
-            etSearch.showSoftInputOnFocus = true
-            (ctx.getSystemService(android.content.Context.INPUT_METHOD_SERVICE)
-                as? android.view.inputmethod.InputMethodManager)
-                ?.showSoftInput(etSearch, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-        }
-        // A search that has been left behind must not float over the next screen,
-        // and back to silent so the NEXT visit is as quiet as this one.
-        etSearch.setOnFocusChangeListener { _, hasFocus ->
-            if (!hasFocus) { etSearch.showSoftInputOnFocus = false; suggestions?.dismiss() }
-        }
-        // The gun, read before the field - see [ScanState]. Left alone, its
-        // thirteen digits would land in the box one at a time, refiltering the
-        // whole menu on every one of them; this reads them at the key-event level
-        // instead, the same way the grocery sale screen's own search box does.
-        val scanState = ScanState(etSearch, watcher, { q -> query = q }, ::resolveScannedCode)
-        etSearch.setOnKeyListener { _, keyCode, event ->
-            if (event.action != android.view.KeyEvent.ACTION_DOWN) return@setOnKeyListener false
-            // Up/down steers the dropdown instead of moving the cursor through
-            // empty air - see PosBillingFragment.attachScanner's own note. Enter
-            // picks whatever row that left highlighted first, and only falls
-            // through to the gun's own Enter handling when nothing is highlighted.
-            when (keyCode) {
-                android.view.KeyEvent.KEYCODE_DPAD_DOWN -> suggestions?.moveSelection(1) == true
-                android.view.KeyEvent.KEYCODE_DPAD_UP -> suggestions?.moveSelection(-1) == true
-                android.view.KeyEvent.KEYCODE_ENTER, android.view.KeyEvent.KEYCODE_NUMPAD_ENTER ->
-                    suggestions?.confirmSelection() == true || scanState.onKeyDown(keyCode, event)
-                else -> scanState.onKeyDown(keyCode, event)
-            }
-        }
-        // The keyboard's Search key, and the Enter a hardware scanner sends after a
-        // barcode: the query is finished either way, so the keyboard goes and the menu
-        // - filtered to what was asked for - is left uncovered.
-        etSearch.setOnEditorActionListener { _, actionId, event ->
-            val done = actionId == android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH ||
-                actionId == android.view.inputmethod.EditorInfo.IME_ACTION_DONE ||
-                event?.keyCode == android.view.KeyEvent.KEYCODE_ENTER
-            if (done) { suggestions?.dismiss(); suggestions?.hideKeyboard() }
-            done
-        }
+        suggestions = wireBox(
+            etSearch, com.example.synergic_pos_offline.utils.SearchSuggestions.Mode.CODES_ONLY, etSearchName
+        ) { query = it }
+        suggestionsName = wireBox(
+            etSearchName, com.example.synergic_pos_offline.utils.SearchSuggestions.Mode.NAME_ONLY, etSearch
+        ) { queryName = it }
 
         // Drawn from the catalogue already in hand - none on a first open, the last
         // one read when the screen comes back from the back stack - and redrawn when
         // the read onViewCreated started comes in. Reading it here, on the main thread,
         // is what used to hold the sale page up.
-        // The search box's pool and index are built a moment after the menu is drawn,
-        // not on the first key typed - see SearchSuggestions.prepare.
-        val prepareSearch = { rv.post { if (isAdded) suggestions?.prepare(suggestionPool()) } }
+        // The search boxes' pools and indexes are built a moment after the menu is
+        // drawn, not on the first key typed - see SearchSuggestions.prepare.
+        val prepareSearch = {
+            rv.post {
+                if (isAdded) {
+                    suggestions?.prepare(suggestionPool())
+                    suggestionsName?.prepare(suggestionPool())
+                }
+            }
+        }
         onCatalogueLoaded = {
             rebuildTabs()
             refreshProducts?.invoke()
@@ -4241,7 +4303,12 @@ class RestaurantOrdersFragment : Fragment(), TitledScreen {
          *  locally in [setupProductSection] so it can reuse that scope's own
          *  [onProductPicked]/`clearSearchIfAny` rather than this class reaching
          *  back into it. Returns whether it found one. */
-        private val resolveCode: (String) -> Boolean
+        private val resolveCode: (String) -> Boolean,
+        /** This field's dropdown, dismissed when a scan empties the field - the
+         *  burst's first digit has already queued it to open, and left alone it
+         *  pops up over an item already on the order. See the grocery
+         *  ScanState.clearFieldQuietly's own note. */
+        private val box: com.example.synergic_pos_offline.utils.SearchSuggestions? = null
     ) {
         private val scanBuffer = StringBuilder()
         private var lastKeyTime = 0L
@@ -4317,6 +4384,7 @@ class RestaurantOrdersFragment : Fragment(), TitledScreen {
             field.setText("")
             field.addTextChangedListener(watcher)
             onQueryChanged("")
+            box?.dismiss()
         }
 
         /** Resolves a scan that stopped without an Enter, shortly after the keys stop. */

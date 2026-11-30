@@ -200,6 +200,33 @@
             </com.google.android.material.textfield.TextInputLayout>
         </LinearLayout>
 
+        <!-- Amount (₹) - App Settings' Rupee Wise Quantity, grocery only. Typing what
+             the customer wants to spend works the quantity out from the rate. Hidden
+             unless ProductEntryDialog is opened with amountEntry = true. -->
+        <com.google.android.material.textfield.TextInputLayout
+            android:id="@+id/tilAmount"
+            style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="12dp"
+            android:hint="Amount (sell by ₹)"
+            android:visibility="gone"
+            app:prefixText="₹ "
+            app:helperTextEnabled="true"
+            app:boxCornerRadiusTopStart="12dp"
+            app:boxCornerRadiusTopEnd="12dp"
+            app:boxCornerRadiusBottomStart="12dp"
+            app:boxCornerRadiusBottomEnd="12dp">
+
+            <com.google.android.material.textfield.TextInputEditText
+                android:id="@+id/etAmount"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:inputType="numberDecimal"
+                android:textSize="18sp"
+                android:maxLines="1" />
+        </com.google.android.material.textfield.TextInputLayout>
+
         <!-- Live weight from a USB weighing scale - shown only for a fraction-enabled
              unit while General Settings' Weighing Scale is on. See UsbScaleManager. -->
         <LinearLayout

@@ -101,6 +101,12 @@ object ProductEntryDialog {
          *  pre-configured discount applies, priced per [discountPreTax]. */
         itemwiseDiscountActive: Boolean = false,
         discountPreTax: Boolean = true,
+        /**
+         * App Settings' Rupee Wise Quantity (grocery): shows the Amount (₹) field, and
+         * the quantity is worked out from what the customer wants to spend. Off for
+         * every other caller, which see the popup exactly as before.
+         */
+        amountEntry: Boolean = false,
         onConfirm: (qty: Double, rate: Double) -> Unit
     ) {
         val accent = ThemeManager.getThemeColor(context)
@@ -259,6 +265,104 @@ object ProductEntryDialog {
         etQty.addTextChangedListener(watcher { refreshAmount() })
         refreshAmount()
 
+        // ---- Rupee Wise Quantity: Amount (₹) -> quantity ----------------------------
+        //
+        // What a line costs for [qty] at [rate] - the same figure refreshAmount puts in
+        // the Amount row, so "₹50 of sugar" means the customer pays ₹50 whatever the
+        // shop's tax and discount settings are, not ₹50 before GST.
+        fun lineTotal(rate: Double, qty: Double): Double {
+            val mrp = rate * qty
+            val combinedRate = curCgst + curSgst
+            return if (itemwiseDiscountActive && curDiscValue > 0.0 && curDiscType != null) {
+                GstCalculator.priceItem(mrp, combinedRate, taxInclusive, discountPreTax, discMode(), curDiscValue).salePrice
+            } else {
+                val taxable = GstCalculator.taxableBase(mrp, combinedRate, taxInclusive)
+                taxable + GstCalculator.taxAmount(taxable, curCgst) + GstCalculator.taxAmount(taxable, curSgst)
+            }
+        }
+
+        /**
+         * The quantity [amount] buys at [rate], or the reason it buys none. The rules:
+         *  - a unit sold whole (PCS, PKT...) must come out a whole number - ₹50 of soap
+         *    at ₹40 is 1.25 bars, which cannot be sold, so it is refused, not rounded;
+         *  - a weighed / measured unit is rounded to the field's 3 decimals (a gram,
+         *    a millilitre) and must be at least 0.001 of the unit;
+         *  - either way the line must come back to the amount asked for, to the paisa
+         *    for a whole unit and within half of the smallest step for a weighed one -
+         *    a price that cannot make that amount is refused rather than overcharged.
+         */
+        fun qtyForAmount(amount: Double, rate: Double): Pair<Double?, String?> {
+            val perUnit = lineTotal(rate, 1.0)
+            if (perUnit <= 0.0) return null to "This item has no price to work the quantity out from"
+            // Exact for a straight price; a few corrections take care of an amount-type
+            // discount, which does not scale with the quantity.
+            var q = amount / perUnit
+            repeat(4) {
+                val t = lineTotal(rate, q)
+                if (t > 0.0) q *= amount / t
+            }
+            if (!product.allowFraction) {
+                val whole = Math.round(q).toDouble()
+                if (whole < 1.0 || kotlin.math.abs(lineTotal(rate, whole) - amount) > 0.01) {
+                    return null to "${money(amount)} is not a whole number of ${product.unit} at " +
+                        "${money(perUnit)} each - enter a multiple of ${money(perUnit)}"
+                }
+                return whole to null
+            }
+            val rounded = java.math.BigDecimal(q).setScale(QTY_DECIMALS, java.math.RoundingMode.HALF_UP).toDouble()
+            val smallest = Math.pow(10.0, -QTY_DECIMALS.toDouble())
+            if (rounded < smallest) {
+                return null to "${money(amount)} is less than $smallest ${product.unit} - too little to sell"
+            }
+            val tolerance = maxOf(0.01, perUnit * smallest / 2 + 0.005)
+            if (kotlin.math.abs(lineTotal(rate, rounded) - amount) > tolerance) {
+                return null to "${money(amount)} cannot be made from this item's price"
+            }
+            return rounded to null
+        }
+
+        val tilAmount = view.findViewById<TextInputLayout>(R.id.tilAmount)
+        val etAmount = view.findViewById<TextInputEditText>(R.id.etAmount)
+        // True while the amount is writing the quantity, so that write is not taken for
+        // the operator typing a quantity by hand.
+        var qtyFromAmount = false
+        fun applyAmount(): Double? {
+            tilAmount.error = null
+            val amount = etAmount.text?.toString()?.toDoubleOrNull()
+            val rate = etRate.text?.toString()?.toDoubleOrNull() ?: 0.0
+            if (amount == null || amount <= 0.0) {
+                tilAmount.helperText = "Type what the customer wants to spend"
+                return null
+            }
+            val (qty, problem) = qtyForAmount(amount, rate)
+            if (qty == null) {
+                tilAmount.error = problem
+                return null
+            }
+            qtyFromAmount = true
+            etQty.setText(qtyText(qty))
+            qtyFromAmount = false
+            tilAmount.helperText = "= ${qtyText(qty)} ${product.unit}"
+            return qty
+        }
+        if (amountEntry) {
+            tilAmount.visibility = android.view.View.VISIBLE
+            tilAmount.helperText = "Type what the customer wants to spend"
+            etAmount.filters = arrayOf(DecimalPlacesFilter(2))
+            etAmount.addTextChangedListener(watcher { applyAmount() })
+            // A rate changed (typed, or another rate picked) re-works the quantity.
+            etRate.addTextChangedListener(watcher {
+                if (!etAmount.text.isNullOrBlank()) applyAmount()
+            })
+            // A quantity typed by hand takes over: the amount no longer drives it.
+            etQty.addTextChangedListener(watcher {
+                if (!qtyFromAmount && etQty.hasFocus() && !etAmount.text.isNullOrBlank()) {
+                    etAmount.setText("")
+                    tilAmount.error = null
+                }
+            })
+        }
+
         // Live weight from a USB weighing scale - only for a fraction-enabled unit,
         // and only once General Settings' Weighing Scale is switched on. The field
         // is a display, not an input: "Use" is what actually moves a reading into
@@ -379,6 +483,16 @@ object ProductEntryDialog {
         btnCancel.setOnClickListener { dialog.dismiss() }
         btnAdd.setOnClickListener {
             val rate = etRate.text?.toString()?.toDoubleOrNull()
+            // An amount typed in is checked again here, against the rate as it stands
+            // now - and a quantity it cannot make by the rules is NOT added: the popup
+            // stays open with the reason under the field.
+            if (amountEntry && !etAmount.text.isNullOrBlank()) {
+                if (applyAmount() == null) {
+                    if (tilAmount.error.isNullOrBlank()) tilAmount.error = "Enter a valid amount"
+                    toast(context, tilAmount.error.toString())
+                    return@setOnClickListener
+                }
+            }
             val qty = etQty.text?.toString()?.toDoubleOrNull()
             when {
                 rate == null || rate <= 0 -> toast(context, "Enter a valid rate")
@@ -401,6 +515,11 @@ object ProductEntryDialog {
         dialog.show()
         when {
             focusRate -> { etRate.requestFocus(); etRate.selectAll() }
+            // Selling by amount: the amount is what the operator types first.
+            amountEntry -> {
+                dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_VISIBLE)
+                etAmount.requestFocus()
+            }
             focusQty -> { etQty.requestFocus(); etQty.selectAll() }
         }
     }

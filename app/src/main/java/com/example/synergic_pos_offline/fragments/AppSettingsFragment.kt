@@ -56,6 +56,8 @@ class AppSettingsFragment : Fragment(), TitledScreen {
     private lateinit var swModeDineIn: SwitchMaterial
     private lateinit var swModeTakeaway: SwitchMaterial
     private lateinit var swModeQsr: SwitchMaterial
+    // Grocery only - see llRupeeWiseQuantity in the layout.
+    private lateinit var swRupeeWiseQuantity: SwitchMaterial
     private var storedCouponMode = false
 
     override fun onCreateView(
@@ -85,6 +87,7 @@ class AppSettingsFragment : Fragment(), TitledScreen {
         swModeDineIn = view.findViewById(R.id.swModeDineIn)
         swModeTakeaway = view.findViewById(R.id.swModeTakeaway)
         swModeQsr = view.findViewById(R.id.swModeQsr)
+        swRupeeWiseQuantity = view.findViewById(R.id.swRupeeWiseQuantity)
 
         // The restaurant cards exist in Restaurant mode and nowhere else - the mode is
         // General Settings' own (md_app_settings type 'G', key Mode).
@@ -105,6 +108,17 @@ class AppSettingsFragment : Fragment(), TitledScreen {
         cardRestaurantSettings.visibility = if (isRestaurant) View.VISIBLE else View.GONE
         cardRestaurantMode.visibility = if (isRestaurant) View.VISIBLE else View.GONE
 
+        // Rupee Wise Quantity belongs to Grocery mode alone - a restaurant sells dishes
+        // by the plate and a calculator till has no products to divide. Same cache-then-
+        // table reading as above; a blank mode is Grocery, the default.
+        val isGrocery = if (cachedMode.isNullOrBlank()) {
+            GeneralSettingsDao(requireContext()).load().mode == GeneralSettingsDao.Mode.GROCERY
+        } else {
+            cachedMode == GeneralSettingsDao.Mode.GROCERY.code
+        }
+        view.findViewById<View>(R.id.llRupeeWiseQuantity).visibility =
+            if (isGrocery) View.VISIBLE else View.GONE
+
         bind(dao.load())
 
         // SAVED AS EACH SWITCH IS FLIPPED - there is no Save button any more.
@@ -116,7 +130,7 @@ class AppSettingsFragment : Fragment(), TitledScreen {
             swManualRate, swCashReception, swPaymentMode, swOtherCharges, swParcelCharge,
             swDirectAddToCart, /* swBiometricLogin, */ swShift,
             /* swCouponMode, */ swKot, swTableMerge, swTableShift, swTableSplit,
-            swModeDineIn, swModeTakeaway, swModeQsr
+            swModeDineIn, swModeTakeaway, swModeQsr, swRupeeWiseQuantity
         )
 
         // AT LEAST ONE WAY OF SERVING HAS TO STAY ON.
@@ -167,6 +181,7 @@ class AppSettingsFragment : Fragment(), TitledScreen {
         swModeDineIn.isChecked = s.modeDineIn
         swModeTakeaway.isChecked = s.modeTakeaway
         swModeQsr.isChecked = s.modeQsr
+        swRupeeWiseQuantity.isChecked = s.rupeeWiseQuantity
     }
 
     private fun collect(): AppSettingsDao.AppSettings = AppSettingsDao.AppSettings(
@@ -187,7 +202,8 @@ class AppSettingsFragment : Fragment(), TitledScreen {
         tableSplit = swTableSplit.isChecked,
         modeDineIn = swModeDineIn.isChecked,
         modeTakeaway = swModeTakeaway.isChecked,
-        modeQsr = swModeQsr.isChecked
+        modeQsr = swModeQsr.isChecked,
+        rupeeWiseQuantity = swRupeeWiseQuantity.isChecked
     )
 
     // bindBiometric and the fingerprint-specific half of onSave are commented out
