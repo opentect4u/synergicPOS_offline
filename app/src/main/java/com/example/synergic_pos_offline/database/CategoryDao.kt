@@ -115,6 +115,80 @@ class CategoryDao(context: Context) {
         return names
     }
 
+    // ---- Department wise KOT printer --------------------------------------
+    //
+    // Kept apart from insert/update rather than added to them, so nothing that saves
+    // a category today has to change: a category no one has given a printer keeps
+    // NULL, and NULL means "the usual KOT printer".
+
+    /**
+     * For each product in [productIds], the KOT printer its category is set to.
+     * Products whose category has none - or have no category - are left out of the
+     * map, which the caller reads as "the usual KOT printer".
+     */
+    fun kotPrintersForProducts(productIds: Collection<Long>): Map<Long, Long> {
+        val ids = productIds.distinct()
+        if (ids.isEmpty()) return emptyMap()
+        val placeholders = ids.joinToString(",") { "?" }
+        val out = mutableMapOf<Long, Long>()
+        helper.readableDatabase.rawQuery(
+            """
+            SELECT p.id, c.kot_printer_sl_no
+            FROM ${DatabaseHelper.Tables.MD_PRODUCTS} p
+            JOIN $table c ON c.id = p.category_id
+            WHERE p.id IN ($placeholders) AND c.kot_printer_sl_no IS NOT NULL
+            """.trimIndent(),
+            ids.map { it.toString() }.toTypedArray()
+        ).use { c ->
+            while (c.moveToNext()) out[c.getLong(0)] = c.getLong(1)
+        }
+        return out
+    }
+
+    /** Every category of this store with the KOT printer it is set to (null = none). */
+    fun kotPrinterByCategory(): List<Pair<Category, Long?>> {
+        val printers = mutableMapOf<Long, Long?>()
+        helper.readableDatabase.query(
+            table, arrayOf("id", "kot_printer_sl_no"), null, null, null, null, null
+        ).use { c ->
+            while (c.moveToNext()) printers[c.getLong(0)] = if (c.isNull(1)) null else c.getLong(1)
+        }
+        return getAll().map { it to printers[it.id] }
+    }
+
+    /**
+     * Makes [categoryIds] exactly the categories printing on [printerSlNo]: each of
+     * them is moved onto it (off whatever printer it was on - a category prints in
+     * one place), and any category that was on it but is no longer ticked goes back
+     * to NULL, the usual KOT printer. One transaction, so a half-saved list cannot
+     * leave a category printing nowhere it was meant to.
+     */
+    fun setCategoriesForKotPrinter(printerSlNo: Long, categoryIds: Collection<Long>) {
+        val db = helper.writableDatabase
+        db.beginTransaction()
+        try {
+            db.update(table, ContentValues().apply { putNull("kot_printer_sl_no") },
+                "kot_printer_sl_no = ?", arrayOf(printerSlNo.toString()))
+            categoryIds.forEach { id ->
+                db.update(table, ContentValues().apply { put("kot_printer_sl_no", printerSlNo) },
+                    "id = ?", arrayOf(id.toString()))
+            }
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+    }
+
+    /** Points every category on any of [printerSlNos] back at the usual KOT printer. */
+    fun clearKotPrinters(printerSlNos: Collection<Long>) {
+        if (printerSlNos.isEmpty()) return
+        val placeholders = printerSlNos.joinToString(",") { "?" }
+        helper.writableDatabase.update(
+            table, ContentValues().apply { putNull("kot_printer_sl_no") },
+            "kot_printer_sl_no IN ($placeholders)", printerSlNos.map { it.toString() }.toTypedArray()
+        )
+    }
+
     /** The largest existing id, or null when the table is empty. */
     fun lastId(): Long? {
         helper.readableDatabase.rawQuery("SELECT MAX(id) FROM $table", null).use { c ->

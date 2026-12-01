@@ -167,6 +167,27 @@ class OperatingPrinterFragment : DataTableFragment() {
 
     override fun onRowsDeleted(ids: Set<String>) {
         dao.delete(ids.mapNotNull { it.toLongOrNull() })
+        // Its categories go back to the usual KOT printer, so a printer added later
+        // that happens to reuse the same sl_no does not inherit them unasked.
+        com.example.synergic_pos_offline.database.CategoryDao(requireContext())
+            .clearKotPrinters(ids.mapNotNull { it.toLongOrNull() })
+    }
+
+    /** Restaurant mode with App Settings' Department Wise Printer on - cache first, table second. */
+    private fun departmentWisePrinterOn(): Boolean {
+        val ctx = requireContext()
+        val mode = com.example.synergic_pos_offline.utils.SettingsCache.value(ctx, "G", "Mode")
+        val restaurant = if (mode.isNullOrBlank())
+            com.example.synergic_pos_offline.database.GeneralSettingsDao(ctx).load().mode ==
+                com.example.synergic_pos_offline.database.GeneralSettingsDao.Mode.RESTAURANT
+        else mode == "R"
+        if (!restaurant) return false
+        val on = com.example.synergic_pos_offline.utils.SettingsCache.value(
+            ctx, "A", com.example.synergic_pos_offline.database.AppSettingsDao.KEY_DEPARTMENT_WISE_PRINTER
+        )
+        return if (on.isNullOrBlank())
+            com.example.synergic_pos_offline.database.AppSettingsDao(ctx).load().departmentWisePrinter
+        else on == "1" || on.equals("true", ignoreCase = true)
     }
 
     /** Inline row switch flips the default flag directly, without opening the form. */
@@ -364,6 +385,82 @@ class OperatingPrinterFragment : DataTableFragment() {
             tvDefaultState.text = if (checked) "Default" else "Not default"
         }
 
+        // ---- DEPARTMENT WISE PRINTER: the categories this KOT printer serves ----
+        //
+        // Only for a KOT printer, and only in Restaurant mode with App Settings'
+        // Department Wise Printer on - a bill or barcode printer has no kitchen
+        // counter to send dishes to, and with the switch off nothing reads this.
+        val tilKotCategories = view.findViewById<TextInputLayout>(R.id.tilKotCategories)
+        val actvKotCategories = view.findViewById<MaterialAutoCompleteTextView>(R.id.actvKotCategories)
+        val deptWiseOn = departmentWisePrinterOn()
+        val categoryDao = com.example.synergic_pos_offline.database.CategoryDao(ctx)
+        val allCategories = if (deptWiseOn) categoryDao.kotPrinterByCategory() else emptyList()
+        val otherPrinterNames = dao.getAll().associate { it.slNo to it.printerName }
+        // Ticked = already printing on THIS printer.
+        val chosenCategories = allCategories
+            .filter { (_, sl) -> existing != null && sl == existing.slNo }
+            .map { it.first.id }.toMutableSet()
+        fun isKotName(name: String?) =
+            PRINTER_NAMES.entries.firstOrNull { it.key.equals(name?.trim(), true) }?.value == "KOT"
+        fun allChosen() = allCategories.isNotEmpty() && allCategories.all { it.first.id in chosenCategories }
+        fun showCategoriesText() {
+            actvKotCategories.setText(
+                when {
+                    allChosen() -> "All"
+                    else -> allCategories.filter { it.first.id in chosenCategories }
+                        .joinToString(", ") { it.first.name }
+                        .ifEmpty { "None - uses the default KOT printer" }
+                },
+                false
+            )
+        }
+        fun showCategoriesFor(name: String?) {
+            tilKotCategories.visibility = if (deptWiseOn && isKotName(name)) View.VISIBLE else View.GONE
+        }
+
+        // The app's own dropdown (see Dropdowns.multiAdapter), "All" first and then
+        // every category. Each row says where the category prints now, so moving one
+        // off another counter is a choice made knowingly rather than a surprise later.
+        val categoryLabels = listOf("All") + allCategories.map { (cat, sl) ->
+            val elsewhere = sl != null && sl != existing?.slNo
+            if (elsewhere) "${cat.name}  (now on ${otherPrinterNames[sl] ?: "another printer"})" else cat.name
+        }
+        val categoryAdapter =
+            com.example.synergic_pos_offline.utils.Dropdowns.multiAdapter(ctx, categoryLabels) { position ->
+                if (position == 0) allChosen() else allCategories[position - 1].first.id in chosenCategories
+            }
+        actvKotCategories.setAdapter(categoryAdapter)
+        actvKotCategories.setOnItemClickListener { _, _, position, _ ->
+            if (position == 0) {
+                // All: ticks every category, or clears them all when all were ticked.
+                if (allChosen()) chosenCategories.clear()
+                else chosenCategories.addAll(allCategories.map { it.first.id })
+            } else {
+                val id = allCategories[position - 1].first.id
+                if (!chosenCategories.remove(id)) chosenCategories += id
+            }
+            // The pick closed the menu and put the row's text in the field; put the
+            // summary back and reopen it, so several rows can be ticked in one go.
+            showCategoriesText()
+            categoryAdapter.notifyDataSetChanged()
+            actvKotCategories.post { actvKotCategories.showDropDown() }
+        }
+        showCategoriesText()
+        showCategoriesFor(existing?.printerName)
+        etName.setOnItemClickListener(etName.onItemClickListener?.let { previous ->
+            android.widget.AdapterView.OnItemClickListener { parent, v, position, id ->
+                previous.onItemClick(parent, v, position, id)
+                showCategoriesFor(PRINTER_NAMES.keys.toList().getOrNull(position))
+            }
+        })
+        /** Saves the ticked categories onto [slNo] - only when the field was offered. */
+        fun saveCategories(slNo: Long, name: String) {
+            if (!deptWiseOn) return
+            if (isKotName(name)) categoryDao.setCategoriesForKotPrinter(slNo, chosenCategories)
+            // A KOT printer renamed to Bill/Barcode no longer serves any counter.
+            else categoryDao.clearKotPrinters(listOf(slNo))
+        }
+
         ThemeManager.applyTheme(view)
         swDefault.thumbTintList = ColorStateList.valueOf(accent)
         btnSave.backgroundTintList = ColorStateList.valueOf(accent)
@@ -428,11 +525,13 @@ class OperatingPrinterFragment : DataTableFragment() {
             if (existing == null) {
                 val id = dao.insert(name, printer.slNo, printer.purpose, value, paperMm, isDefault)
                 if (id == -1L) { toast("Save failed"); return@setOnClickListener }
+                saveCategories(id, name)
                 dialog.dismiss()
                 reload()
                 toast("Added $name")
             } else {
                 dao.update(existing.slNo, name, printer.slNo, printer.purpose, value, paperMm, isDefault)
+                saveCategories(existing.slNo, name)
                 dialog.dismiss()
                 reload()
                 toast("Updated $name")

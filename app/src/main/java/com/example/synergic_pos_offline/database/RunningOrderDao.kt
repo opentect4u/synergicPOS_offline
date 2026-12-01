@@ -87,7 +87,17 @@ class RunningOrderDao(context: Context) {
         val date: String = "",
         val lines: List<Pair<String, Double>>,          // newly-added:   name -> qty
         val cancelLines: List<Pair<String, Double>> = emptyList(),  // cancelled: name -> qty
-        val note: String = ""
+        val note: String = "",
+        /**
+         * The product id behind each entry of [lines] / [cancelLines], index for index.
+         *
+         * Only for Department Wise Printer, which splits one ticket across the
+         * kitchen counters by each dish's category - a name alone cannot say which
+         * category a dish is in. Defaulted empty so every other builder of a batch
+         * is untouched; an empty list just means "nothing to split by".
+         */
+        val lineProductIds: List<Long> = emptyList(),
+        val cancelProductIds: List<Long> = emptyList()
     )
 
     // ---- Orders ------------------------------------------------------------
@@ -660,7 +670,9 @@ class RunningOrderDao(context: Context) {
             date = SimpleDateFormat("dd-MM-yyyy", Locale.getDefault()).format(now),
             lines = adds.map { it.name to it.pending },
             cancelLines = cancels.map { it.name to it.pendingCancel },
-            note = note.trim()
+            note = note.trim(),
+            lineProductIds = adds.map { it.productId },
+            cancelProductIds = cancels.map { it.productId }
         )
     }
 

@@ -286,6 +286,18 @@
 
                 <View style="@style/BillSettingDivider" />
 
+                <!-- Department Wise Printer - on this card, so Restaurant mode only. -->
+                <LinearLayout style="@style/BillSettingRow">
+                    <LinearLayout style="@style/BillSettingText">
+                        <TextView style="@style/BillSettingTitle" android:text="Department Wise Printer" />
+                        <TextView style="@style/BillSettingSub" android:text="Print each department's KOT on its own printer" />
+                    </LinearLayout>
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/swDepartmentWisePrinter" style="@style/BillSettingSwitch" />
+                </LinearLayout>
+
+                <View style="@style/BillSettingDivider" />
+
                 <!-- Table Merge -->
                 <LinearLayout style="@style/BillSettingRow">
                     <LinearLayout style="@style/BillSettingText">
