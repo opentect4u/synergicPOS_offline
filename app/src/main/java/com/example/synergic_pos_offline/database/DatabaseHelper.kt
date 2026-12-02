@@ -38,6 +38,12 @@ class DatabaseHelper private constructor(context: Context) :
         addColumnIfMissing(db, Tables.MD_APP_SETTINGS, "device_id", "TEXT")
         addColumnIfMissing(db, Tables.MD_PRODUCTS, "sku", "TEXT")
         addColumnIfMissing(db, Tables.MD_PRODUCTS, "brand", "TEXT")
+        // The KOT printer a category's items go to when App Settings' Department Wise
+        // Printer is on - an md_operating_printer sl_no, or NULL for "the usual KOT
+        // printer". Added only; a NULL everywhere is exactly how every till printed
+        // before this column existed.
+        addColumnIfMissing(db, Tables.MD_CATEGORY, "kot_printer_sl_no", "INTEGER")
+        ensureMasterPassword(db)
         // The product's name in the shop's own language, as the Products master's
         // language selector was set when it was typed.
         //
@@ -618,6 +624,44 @@ class DatabaseHelper private constructor(context: Context) :
      * by setting_type (then setting_name). New auto ids are assigned in that order,
      * so a plain `SELECT *` (e.g. in the DB Inspector) shows the rows grouped.
      */
+    /**
+     * THE MASTER PASSWORD, seeded once: an md_app_settings row ("master_password",
+     * type 'A') holding a BCrypt hash of [AppSettingsDao.DEFAULT_MASTER_PASSWORD].
+     *
+     * A hash, not the password and not reversible encryption - the same BCrypt the
+     * user passwords use (see UserDao). Anyone who opens the database file, a backup
+     * of it, or the Database Inspector sees "$2a$10$...", never "1234"; the app only
+     * ever asks "does what was typed match?" (AppSettingsDao.verifyMasterPassword).
+     *
+     * Added only when the row is missing, so a password a shop has since changed is
+     * never put back to the default. Runs on every open, so a till upgraded from a
+     * build without it gets one too.
+     */
+    private fun ensureMasterPassword(db: SQLiteDatabase) {
+        val name = AppSettingsDao.KEY_MASTER_PASSWORD
+        // A row saved under the earlier name keeps its password and takes the new one.
+        db.update(Tables.MD_APP_SETTINGS, ContentValues().apply { put("setting_name", name) },
+            "setting_name = ?", arrayOf(AppSettingsDao.OLD_KEY_MASTER_PASSWORD))
+        db.rawQuery("SELECT 1 FROM ${Tables.MD_APP_SETTINGS} WHERE setting_name = ? LIMIT 1", arrayOf(name))
+            .use { if (it.moveToFirst()) return }
+        var storeId: Long? = null
+        var deviceId: String? = null
+        db.rawQuery("SELECT store_id, device_id FROM ${Tables.MD_REGISTRATION} ORDER BY store_id ASC LIMIT 1", null)
+            .use { c ->
+                if (c.moveToFirst()) {
+                    storeId = if (c.isNull(0)) null else c.getLong(0)
+                    deviceId = c.getString(1)
+                }
+            }
+        db.insert(Tables.MD_APP_SETTINGS, null, ContentValues().apply {
+            put("store_id", storeId)
+            put("device_id", deviceId)
+            put("setting_name", name)
+            put("setting_value", AppSettingsDao.hashMasterPassword(AppSettingsDao.DEFAULT_MASTER_PASSWORD))
+            put("setting_type", "A")
+        })
+    }
+
     fun regroupAppSettingsByType() {
         val db = writableDatabase
         val table = Tables.MD_APP_SETTINGS

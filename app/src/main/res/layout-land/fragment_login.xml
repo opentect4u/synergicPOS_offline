@@ -222,6 +222,21 @@
                 android:clickable="true"
                 android:focusable="true" />
 
+            <!-- Reset Password - styled like Restore Data, right under it. Must be in
+                 this layout AND the portrait one: a till runs landscape. See
+                 LoginFragment.showResetPassword. -->
+            <TextView
+                android:id="@+id/tvResetPassword"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="Reset Password"
+                android:textColor="@color/primary_blue"
+                android:textSize="16sp"
+                android:textStyle="bold"
+                android:layout_marginTop="16dp"
+                android:clickable="true"
+                android:focusable="true" />
+
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

@@ -130,6 +130,9 @@ class LoginFragment : Fragment() {
         }
 
         tvRestoreData.setOnClickListener { chooseBackup() }
+        // Null-safe: the login screen has a portrait and a landscape layout, and a
+        // layout without the button must never be the reason nobody can sign in.
+        view.findViewById<View?>(R.id.tvResetPassword)?.setOnClickListener { showResetPassword() }
 
         ThemeManager.applyTheme(view)
 
@@ -907,6 +910,58 @@ class LoginFragment : Fragment() {
         // leaves the operator with nothing to check against or to tell a manager.
         return "Your shift (${shift.name}, ${shift.hours}) is not running now. " +
             "You can sign in during your shift, or ask an admin."
+    }
+
+    /**
+     * RESET PASSWORD: puts the MASTER PASSWORD on the user typed in the Username box,
+     * so they can sign in with it - all of it internal, no form, one tap.
+     *
+     * The master password lives in md_app_settings (master_password, "1234" until a
+     * shop changes it) as a BCrypt hash, and so does every user's password. The hash
+     * is copied across as it is (UserDao.setPasswordHash): the user's password simply
+     * BECOMES the master password, and the plain "1234" never has to exist in the code
+     * path to do it. A toast says so; the operator then signs in with the master
+     * password and can set a proper one from User Management.
+     *
+     * Which user is the one already in the Username box - the person at the login
+     * screen who could not get in. With the box empty, or naming nobody on this
+     * device, nothing is touched and the toast says what is missing.
+     */
+    private fun showResetPassword() {
+        val ctx = requireContext()
+        val userId = etUsername.text?.toString()?.trim().orEmpty()
+        if (userId.isEmpty()) {
+            etUsername.error = "Enter your username first"
+            etUsername.requestFocus()
+            Toast.makeText(ctx, "Enter your username, then tap Reset Password", Toast.LENGTH_SHORT).show()
+            return
+        }
+        val userDao = com.example.synergic_pos_offline.database.UserDao(ctx)
+        val id = userDao.idOf(userId)
+        if (id == null) {
+            Toast.makeText(ctx, "No user \"$userId\" on this device", Toast.LENGTH_SHORT).show()
+            return
+        }
+        // Asked first: the user's own password is thrown away and cannot be got back,
+        // so one stray tap on a link must not be enough to do it.
+        DialogUtils.showConfirm(
+            context = ctx,
+            title = "Reset password?",
+            message = "The password for $userId will be replaced with the master password. " +
+                "The current password will stop working.",
+            positiveText = "Confirm",
+            negativeText = "Cancel",
+            destructive = true
+        ) {
+            val masterHash = com.example.synergic_pos_offline.database.AppSettingsDao(ctx).masterPasswordHash()
+            if (userDao.setPasswordHash(id, masterHash) > 0) {
+                etPassword.setText("")
+                etPassword.requestFocus()
+                Toast.makeText(ctx, "Master password active for $userId", Toast.LENGTH_LONG).show()
+            } else {
+                Toast.makeText(ctx, "Password could not be reset. Please try again.", Toast.LENGTH_SHORT).show()
+            }
+        }
     }
 
     private fun authenticateLocal(context: Context, userId: String, password: String): User? {

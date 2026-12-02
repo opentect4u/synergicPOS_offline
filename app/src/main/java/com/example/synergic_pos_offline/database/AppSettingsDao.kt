@@ -67,14 +67,22 @@ class AppSettingsDao(context: Context) {
         val modeTakeaway: Boolean = true,
         val modeQsr: Boolean = true,
         /**
-         * RUPEE-WISE QUANTITY - grocery only.
+         * RUPEE-WISE QUANTITY - grocery and restaurant (not calculator mode).
          *
          * A loose item can be sold by the amount the customer asks for ("₹50 of
          * sugar") and the quantity worked out from the rate, instead of the cashier
          * doing the division in their head. Off by default, so a till that has never
          * heard of it sells exactly as before.
          */
-        val rupeeWiseQuantity: Boolean = false
+        val rupeeWiseQuantity: Boolean = false,
+        /**
+         * DEPARTMENT WISE PRINTER - restaurant only.
+         *
+         * Lets each department (kitchen, bar, tandoor...) have its own KOT printer,
+         * so a ticket goes to the counter that makes the item. Off by default, so a
+         * restaurant that has never turned it on prints its KOTs exactly as before.
+         */
+        val departmentWisePrinter: Boolean = false
     )
 
     fun load(): AppSettings {
@@ -96,7 +104,8 @@ class AppSettingsDao(context: Context) {
             modeDineIn = m[KEY_MODE_DINE_IN]?.toBool() ?: true,
             modeTakeaway = m[KEY_MODE_TAKEAWAY]?.toBool() ?: true,
             modeQsr = m[KEY_MODE_QSR]?.toBool() ?: true,
-            rupeeWiseQuantity = m[KEY_RUPEE_WISE_QUANTITY]?.toBool() ?: false
+            rupeeWiseQuantity = m[KEY_RUPEE_WISE_QUANTITY]?.toBool() ?: false,
+            departmentWisePrinter = m[KEY_DEPARTMENT_WISE_PRINTER]?.toBool() ?: false
         )
     }
 
@@ -118,6 +127,7 @@ class AppSettingsDao(context: Context) {
         upsertAppSetting(KEY_MODE_TAKEAWAY, s.modeTakeaway.b())
         upsertAppSetting(KEY_MODE_QSR, s.modeQsr.b())
         upsertAppSetting(KEY_RUPEE_WISE_QUANTITY, s.rupeeWiseQuantity.b())
+        upsertAppSetting(KEY_DEPARTMENT_WISE_PRINTER, s.departmentWisePrinter.b())
         helper.regroupAppSettingsByType()
         com.example.synergic_pos_offline.utils.SettingsCache.storeFromDb(appContext, "App settings save (type A)")
     }
@@ -187,6 +197,58 @@ class AppSettingsDao(context: Context) {
         }
     }
 
+    // ---- Master password -----------------------------------------------------
+    //
+    // Stored as a BCrypt hash in its own md_app_settings row - see
+    // DatabaseHelper.ensureMasterPassword, which seeds it as "1234". Not part of
+    // [AppSettings]/[load]/[save]: it is not a switch, and carrying a password hash
+    // around with the toggles would put it in front of every screen that reads them.
+
+    /**
+     * Whether [typed] is the master password. Compared against the stored hash; a
+     * till that somehow has no row yet (a reset since the database was opened)
+     * accepts the default and writes it, the same answer the seed would have given.
+     */
+    fun verifyMasterPassword(typed: String): Boolean {
+        val hash = get(KEY_MASTER_PASSWORD)
+        if (hash.isNullOrBlank()) {
+            upsertAppSetting(KEY_MASTER_PASSWORD, hashMasterPassword(DEFAULT_MASTER_PASSWORD))
+            return typed == DEFAULT_MASTER_PASSWORD
+        }
+        return runCatching {
+            at.favre.lib.crypto.bcrypt.BCrypt.verifyer().verify(typed.toCharArray(), hash).verified
+        }.getOrDefault(false)
+    }
+
+    /**
+     * The master password's stored BCrypt hash - written first if the row is missing,
+     * so there is always one to hand out. Used by Reset Password on the login screen,
+     * which copies it onto a user (UserDao.setPasswordHash).
+     */
+    fun masterPasswordHash(): String {
+        get(KEY_MASTER_PASSWORD)?.takeIf { it.isNotBlank() }?.let { return it }
+        val hash = hashMasterPassword(DEFAULT_MASTER_PASSWORD)
+        upsertAppSetting(KEY_MASTER_PASSWORD, hash)
+        return hash
+    }
+
+    /**
+     * Replaces the master password with [newPassword], stored hashed.
+     *
+     * Updated by name alone, not name and store: the seed can run before the till
+     * is registered and so carry no store_id, and an upsert keyed on the store would
+     * miss that row and leave two master passwords behind, the old one still valid.
+     */
+    fun changeMasterPassword(newPassword: String) {
+        val values = ContentValues().apply {
+            put("setting_value", hashMasterPassword(newPassword))
+            put("modified_at", now())
+            put("modified_by", currentUser())
+        }
+        val updated = helper.writableDatabase.update(table, values, "setting_name = ?", arrayOf(KEY_MASTER_PASSWORD))
+        if (updated == 0) upsertAppSetting(KEY_MASTER_PASSWORD, hashMasterPassword(newPassword))
+    }
+
     private fun Boolean.b(): String = if (this) "1" else "0"
     private fun String.toBool(): Boolean = this == "1" || equals("true", true)
 
@@ -239,5 +301,17 @@ class AppSettingsDao(context: Context) {
         const val KEY_MODE_TAKEAWAY = "Mode Take Away"
         const val KEY_MODE_QSR = "Mode QSR"
         const val KEY_RUPEE_WISE_QUANTITY = "Rupee Wise Quantity"
+        const val KEY_DEPARTMENT_WISE_PRINTER = "Department Wise Printer"
+        const val KEY_MASTER_PASSWORD = "master_password"
+
+        /** What the row was called in an earlier build - renamed on open, see DatabaseHelper.ensureMasterPassword. */
+        const val OLD_KEY_MASTER_PASSWORD = "Master Password"
+
+        /** What a till starts with, before anyone changes it. Never stored as-is. */
+        const val DEFAULT_MASTER_PASSWORD = "1234"
+
+        /** BCrypt, cost 10 - the same as the user passwords (UserDao). */
+        fun hashMasterPassword(password: String): String =
+            at.favre.lib.crypto.bcrypt.BCrypt.withDefaults().hashToString(10, password.toCharArray())
     }
 }

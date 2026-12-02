@@ -57,6 +57,15 @@ object ThermalPrinter {
     private const val DENSITY: Byte = 1
 
     /**
+     * Print speed for Bluetooth printers only (GS ( K fn 50 through SetPrintSpeed).
+     * Low end of the range: 1 is the slowest step on printers that count from 1
+     * (Epson's 1..9/13) and a slow one on those that count 0..3 like the density
+     * above. A slower head is what lets a Bluetooth link keep up, so the receipt feeds
+     * smoothly instead of stopping and starting. USB and WiFi are never slowed.
+     */
+    private const val BT_PRINT_SPEED: Byte = 1
+
+    /**
      * Blank dots fed after the receipt before cutting.
      *
      * The cutter sits above the print head, so the last printed line has to be fed
@@ -603,6 +612,19 @@ object ThermalPrinter {
                 Print.Initialize()
                 Print.SetPrintDensity(DENSITY)
                 PrintLog.d(context, TAG, "handshake ok (Initialize + SetPrintDensity)")
+                // Bluetooth only: slow the head down to the speed the link can feed it.
+                // Even the compact raster arrives slower than these printers print at
+                // full speed, so the head kept running dry - print, stop, wait, print -
+                // which is the stop-start the counter sees. At a lower speed it never
+                // catches up with the data and the paper moves in one smooth pass. Sent
+                // after ESC @ on every job, because the reset puts the speed back.
+                // GS ( K fn 50 is the same command family as the density above; a
+                // printer without it skips it, so a failure here must not fail the bill.
+                if (config.isBluetooth) {
+                    runCatching { Print.SetPrintSpeed(BT_PRINT_SPEED) }
+                        .onSuccess { PrintLog.d(context, TAG, "Bluetooth print speed set to $BT_PRINT_SPEED") }
+                        .onFailure { PrintLog.d(context, TAG, "print speed not set: ${it.message}") }
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "Printer refused the handshake", e)
                 PrintLog.d(context, TAG, "handshake FAILED: ${e.javaClass.simpleName}: ${e.message}")
@@ -640,7 +662,12 @@ object ThermalPrinter {
             // receipt rather than a resized one.
             val scaled = scaleToPaper(receipt, config.paperDots)
             PrintLog.d(context, TAG, "sending bitmap ${scaled.width}x${scaled.height} (paperDots=${config.paperDots})")
-            val printed = Print.PrintBitmap(scaled, 0, 0)
+            // Bluetooth gets the compact raster - see [BluetoothRaster]: the SDK's single
+            // full-width image is more than an SPP link can carry as fast as the head
+            // prints, which is what made Bluetooth receipts stop and start. USB and
+            // WiFi are left on PrintBitmap exactly as before.
+            val printed = if (config.isBluetooth) sendBluetoothRaster(context, scaled)
+                else Print.PrintBitmap(scaled, 0, 0)
             PrintLog.d(context, TAG, "PrintBitmap returned $printed (>=0 expected)")
             if (scaled !== receipt) scaled.recycle()
 
@@ -694,6 +721,27 @@ object ThermalPrinter {
                 PrintLog.d(context, TAG, "port closed")
             }
         }
+    }
+
+    /**
+     * Sends [receipt] over the open Bluetooth port as [BluetoothRaster]'s compact
+     * stream - the SDK's own dots, so the bill looks the same as on USB/WiFi. If the
+     * packing fails - nothing has gone to the printer yet at that point - it falls back
+     * to PrintBitmap rather than lose the receipt.
+     */
+    private fun sendBluetoothRaster(context: Context, receipt: Bitmap): Int {
+        val bytes = try {
+            BluetoothRaster.encode(receipt)
+        } catch (e: Exception) {
+            null
+        }
+        if (bytes == null) {
+            PrintLog.d(context, TAG, "compact raster unavailable - using PrintBitmap")
+            return Print.PrintBitmap(receipt, 0, 0)
+        }
+        val full = ((receipt.width + 7) / 8) * receipt.height
+        PrintLog.d(context, TAG, "Bluetooth compact raster: ${bytes.size} bytes (full image would be $full)")
+        return Print.WriteData(bytes)
     }
 
     // ---- Holding the Bluetooth port open -------------------------------------
