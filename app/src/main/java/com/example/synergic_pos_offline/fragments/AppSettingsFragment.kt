@@ -111,16 +111,18 @@ class AppSettingsFragment : Fragment(), TitledScreen {
         cardRestaurantSettings.visibility = if (isRestaurant) View.VISIBLE else View.GONE
         cardRestaurantMode.visibility = if (isRestaurant) View.VISIBLE else View.GONE
 
-        // Rupee Wise Quantity belongs to Grocery mode alone - a restaurant sells dishes
-        // by the plate and a calculator till has no products to divide. Same cache-then-
-        // table reading as above; a blank mode is Grocery, the default.
+        // Rupee Wise Quantity: Grocery AND Restaurant. It began as grocery-only, but a
+        // restaurant sells by amount too - "₹100 of the kebab", sweets and snacks by
+        // weight - and both modes add items through the same product popup. Only a
+        // Calculator till, which has no products to divide, goes without. Same cache-
+        // then-table reading as above; a blank mode is Grocery, the default.
         val isGrocery = if (cachedMode.isNullOrBlank()) {
             GeneralSettingsDao(requireContext()).load().mode == GeneralSettingsDao.Mode.GROCERY
         } else {
             cachedMode == GeneralSettingsDao.Mode.GROCERY.code
         }
         view.findViewById<View>(R.id.llRupeeWiseQuantity).visibility =
-            if (isGrocery) View.VISIBLE else View.GONE
+            if (isGrocery || isRestaurant) View.VISIBLE else View.GONE
 
         bind(dao.load())
 

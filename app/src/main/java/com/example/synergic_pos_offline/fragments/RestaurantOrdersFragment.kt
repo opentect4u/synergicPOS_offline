@@ -4421,7 +4421,9 @@ class RestaurantOrdersFragment : Fragment(), TitledScreen {
         if (order.completed) { toast("Table already billed — cannot add items"); return }
         val weighHere = picked.allowFraction &&
             com.example.synergic_pos_offline.utils.UsbScaleManager.isEnabled(requireContext())
-        if (directAddToCart && !weighHere) {
+        // Rupee Wise Quantity on: the popup always opens, for its Amount (₹) box - the
+        // same rule as grocery. Adding 1 straight away would bill the wrong quantity.
+        if (directAddToCart && !weighHere && !rupeeWiseOn()) {
             addToCart(picked, 1.0, picked.price)
             onAdded()
         } else {
@@ -5561,12 +5563,24 @@ class RestaurantOrdersFragment : Fragment(), TitledScreen {
             taxEnabled = taxEnabled,
             taxInclusive = taxInclusive,
             itemwiseDiscountActive = itemwiseDiscountActive,
-            discountPreTax = discountPreTax
+            discountPreTax = discountPreTax,
+            amountEntry = rupeeWiseOn()
         ) { qty, rate ->
             addToCart(p, qty, rate)
             onAdded?.invoke()
         }
     }
+
+    /**
+     * App Settings' Rupee Wise Quantity - the Amount (₹) box on the product popup, in
+     * restaurant mode as in grocery (see PosBillingFragment). Cache first, the table
+     * when the cache has never held it; off unless a shop switched it on.
+     */
+    private fun rupeeWiseOn(): Boolean =
+        com.example.synergic_pos_offline.utils.SettingsCache
+            .value(requireContext(), "A", com.example.synergic_pos_offline.database.AppSettingsDao.KEY_RUPEE_WISE_QUANTITY)
+            ?.let { it == "1" }
+            ?: com.example.synergic_pos_offline.database.AppSettingsDao(requireContext()).load().rupeeWiseQuantity
 
     /**
      * Reopens a cart line in the product popup so its quantity or rate can be changed.
@@ -5618,7 +5632,10 @@ class RestaurantOrdersFragment : Fragment(), TitledScreen {
             taxEnabled = taxEnabled,
             taxInclusive = taxInclusive,
             itemwiseDiscountActive = itemwiseDiscountActive,
-            discountPreTax = discountPreTax
+            discountPreTax = discountPreTax,
+            // Rupee Wise Quantity: the amount works out this round's quantity, which
+            // comes back below exactly like a typed one.
+            amountEntry = rupeeWiseOn()
         ) { qty, rate ->
             // Back to a whole-line quantity: on the panel the figure typed is the new
             // pending round, and what the kitchen already has stays on top of it.
@@ -6001,6 +6018,14 @@ class RestaurantOrdersFragment : Fragment(), TitledScreen {
     private fun resolveKotPrinterThenPrint(order: OrderCard) {
         val kotPrinters = com.example.synergic_pos_offline.database.OperatingPrinterDao(requireContext())
             .getAll().filter { it.printFlag.equals("K", ignoreCase = true) }
+        // DEPARTMENT WISE PRINTER: no default and no "Select kitchen counter" up front.
+        // Each dish goes to its category's counter; only a dish whose category has none
+        // needs a printer chosen, and printKotByDepartment asks for that itself, after
+        // the ticket is cut - so a fully mapped menu prints with no question at all.
+        if (departmentWisePrinterOn() && kotPrinters.isNotEmpty()) {
+            doPrintKot(order, null)
+            return
+        }
         val default = kotPrinters.firstOrNull { it.isDefault }
         when {
             kotPrinters.isEmpty() ->
@@ -7422,16 +7447,22 @@ class RestaurantOrdersFragment : Fragment(), TitledScreen {
      * the breads, each on its own slip carrying the same KOT number, table and note.
      *
      * A dish whose category has no printer, or whose printer has since been deleted,
-     * goes to [fallback] - the KOT printer this order would have used anyway (the
-     * default, or the one just picked). So turning this on can never lose a dish: the
-     * worst case is that it prints where it always did.
+     * goes to [fallback] when there is one. With Department Wise Printer on there is
+     * no default KOT printer (Printer Settings switches it off), so [fallback] is null
+     * and such dishes go to the only KOT printer, or - with several - to one the
+     * operator picks. That pick cannot be cancelled: the ticket has already been cut
+     * and the dishes marked sent, so walking away would leave food nobody in the
+     * kitchen was told about. Dishes that do have a counter print straight away,
+     * without waiting on the question.
      *
      * Cancellations follow the same rule, so the counter that made the dish is the one
      * told it has been cancelled.
      */
     private fun printKotByDepartment(
         batch: com.example.synergic_pos_offline.database.RunningOrderDao.KotBatch,
-        fallback: com.example.synergic_pos_offline.database.OperatingPrinterDao.OperatingPrinter
+        fallback: com.example.synergic_pos_offline.database.OperatingPrinterDao.OperatingPrinter?,
+        /** Run once every part has gone to a printer - after the pick, when one is asked. */
+        onDone: () -> Unit = {}
     ) {
         val ctx = requireContext()
         val kotPrinters = com.example.synergic_pos_offline.database.OperatingPrinterDao(ctx)
@@ -7439,33 +7470,54 @@ class RestaurantOrdersFragment : Fragment(), TitledScreen {
             .associateBy { it.slNo }
         val byProduct = com.example.synergic_pos_offline.database.CategoryDao(ctx)
             .kotPrintersForProducts(batch.lineProductIds + batch.cancelProductIds)
-        fun printerFor(productId: Long?) =
-            productId?.let { byProduct[it] }?.let { kotPrinters[it] } ?: fallback
+        // Null = this dish has no counter of its own.
+        fun counterFor(productId: Long?) =
+            productId?.let { byProduct[it] }?.let { kotPrinters[it] }
 
-        // Grouped by printer, keeping the order the dishes were rung up in.
+        // Grouped by printer, keeping the order the dishes were rung up in. Dishes
+        // without a counter are held under UNMAPPED until a printer is settled for them.
+        val unmapped = -1L
         val adds = linkedMapOf<Long, MutableList<Pair<String, Double>>>()
         val cancels = linkedMapOf<Long, MutableList<Pair<String, Double>>>()
         val printers = linkedMapOf<Long, com.example.synergic_pos_offline.database.OperatingPrinterDao.OperatingPrinter>()
-        batch.lines.forEachIndexed { i, line ->
-            val p = printerFor(batch.lineProductIds.getOrNull(i))
+        fun keyFor(productId: Long?): Long {
+            val p = counterFor(productId) ?: fallback ?: return unmapped
             printers[p.slNo] = p
-            adds.getOrPut(p.slNo) { mutableListOf() } += line
+            return p.slNo
+        }
+        batch.lines.forEachIndexed { i, line ->
+            adds.getOrPut(keyFor(batch.lineProductIds.getOrNull(i))) { mutableListOf() } += line
         }
         batch.cancelLines.forEachIndexed { i, line ->
-            val p = printerFor(batch.cancelProductIds.getOrNull(i))
-            printers[p.slNo] = p
-            cancels.getOrPut(p.slNo) { mutableListOf() } += line
+            cancels.getOrPut(keyFor(batch.cancelProductIds.getOrNull(i))) { mutableListOf() } += line
         }
 
-        printers.values.forEach { p ->
+        fun send(key: Long, p: com.example.synergic_pos_offline.database.OperatingPrinterDao.OperatingPrinter) {
             val part = batch.copy(
-                lines = adds[p.slNo].orEmpty(),
-                cancelLines = cancels[p.slNo].orEmpty(),
+                lines = adds[key].orEmpty(),
+                cancelLines = cancels[key].orEmpty(),
                 lineProductIds = emptyList(),
                 cancelProductIds = emptyList()
             )
             com.example.synergic_pos_offline.utils.KotPrinter.print(ctx, part, p) { msg -> if (isAdded) toast(msg) }
         }
+
+        printers.values.forEach { p -> send(p.slNo, p) }
+
+        if (adds.containsKey(unmapped) || cancels.containsKey(unmapped)) {
+            val choices = kotPrinters.values.toList()
+            if (choices.size == 1) { send(unmapped, choices[0]); onDone(); return }
+            val labels = choices.map { p ->
+                if (p.printerLabel.isBlank()) p.printerName else "${p.printerName}  (${p.printerLabel})"
+            }.toTypedArray()
+            AlertDialog.Builder(ctx)
+                .setTitle("Print dishes with no kitchen counter on")
+                .setItems(labels) { _, which -> send(unmapped, choices[which]); onDone() }
+                .setCancelable(false)
+                .show()
+            return
+        }
+        onDone()
     }
 
     /** A picker of printers when no default is set for the flag (KOT counters / bill printers). */
@@ -7488,7 +7540,8 @@ class RestaurantOrdersFragment : Fragment(), TitledScreen {
     /** Cuts the KOT batch, refreshes the cart, and shows the ticket for [printer]. */
     private fun doPrintKot(
         order: OrderCard,
-        printer: com.example.synergic_pos_offline.database.OperatingPrinterDao.OperatingPrinter
+        /** Null only under Department Wise Printer - see resolveKotPrinterThenPrint. */
+        printer: com.example.synergic_pos_offline.database.OperatingPrinterDao.OperatingPrinter?
     ) {
         val note = view?.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etOrderNote)
             ?.text?.toString()?.trim().orEmpty()
@@ -7518,8 +7571,13 @@ class RestaurantOrdersFragment : Fragment(), TitledScreen {
 
         reloadItems(order)
         renderCart()
-        if (departmentWisePrinterOn()) printKotByDepartment(batch, printer)
-        else com.example.synergic_pos_offline.utils.KotPrinter.print(requireContext(), batch, printer) { msg -> if (isAdded) toast(msg) }
+        if (departmentWisePrinterOn()) {
+            // The table picker waits for any "no kitchen counter" question, so it never
+            // opens on top of it - see printKotByDepartment.
+            printKotByDepartment(batch, printer) { view?.post { if (isAdded) showChooseTableDialog() } }
+            return
+        }
+        if (printer != null) com.example.synergic_pos_offline.utils.KotPrinter.print(requireContext(), batch, printer) { msg -> if (isAdded) toast(msg) }
 
         // The order is with the kitchen, so this table is finished with for now - back
         // to the floor plan, ready for the next one.

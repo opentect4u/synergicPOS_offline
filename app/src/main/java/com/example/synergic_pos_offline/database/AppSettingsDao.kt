@@ -67,7 +67,7 @@ class AppSettingsDao(context: Context) {
         val modeTakeaway: Boolean = true,
         val modeQsr: Boolean = true,
         /**
-         * RUPEE-WISE QUANTITY - grocery only.
+         * RUPEE-WISE QUANTITY - grocery and restaurant (not calculator mode).
          *
          * A loose item can be sold by the amount the customer asks for ("₹50 of
          * sugar") and the quantity worked out from the rate, instead of the cashier

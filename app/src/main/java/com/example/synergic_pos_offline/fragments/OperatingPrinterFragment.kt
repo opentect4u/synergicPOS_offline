@@ -148,14 +148,21 @@ class OperatingPrinterFragment : DataTableFragment() {
         entryCache.clear()
         val entries = dao.getAll()
         for (e in entries) entryCache[e.slNo.toString()] = e
-        return entries.map { it.toRow() }.toMutableList()
+        val kotDefaultOff = departmentWisePrinterOn()
+        return entries.map { it.toRow(kotDefaultOff) }.toMutableList()
     }
 
-    private fun OperatingPrinterDao.OperatingPrinter.toRow(): DataRow = DataRow(
+    /**
+     * [kotDefaultOff]: Department Wise Printer is on, so a KOT row's Default shows Off -
+     * it is not used (see showPrinterDialog's lockDefaultFor). Display only; the stored
+     * flag is kept for when the switch is turned off again.
+     */
+    private fun OperatingPrinterDao.OperatingPrinter.toRow(kotDefaultOff: Boolean = false): DataRow = DataRow(
         slNo.toString(),
         listOf(
             printerName, printerLabel.ifBlank { "—" }, value.orEmpty().ifBlank { "—" },
-            paperLabel, if (isDefault) "On" else "Off"
+            paperLabel,
+            if (isDefault && !(kotDefaultOff && printFlag.equals("K", ignoreCase = true))) "On" else "Off"
         )
     )
 
@@ -193,6 +200,13 @@ class OperatingPrinterFragment : DataTableFragment() {
     /** Inline row switch flips the default flag directly, without opening the form. */
     override fun onSwitchToggled(row: DataRow, isOn: Boolean) {
         val flag = entryCache[row.id]?.printFlag.orEmpty()
+        // The same lock as the popup's: no KOT default while Department Wise Printer
+        // is on. The switch snaps back and the operator is told why.
+        if (flag.equals("K", ignoreCase = true) && departmentWisePrinterOn()) {
+            toast("Default is off for KOT printers while Department Wise Printer is on")
+            reload()
+            return
+        }
         dao.setDefault(row.id.toLong(), flag, isOn)
         reload()
     }
@@ -414,8 +428,33 @@ class OperatingPrinterFragment : DataTableFragment() {
                 false
             )
         }
+        // DEPARTMENT WISE PRINTER switches OFF the Default for a KOT printer. Each dish
+        // already has its counter through its category, so "the one default kitchen
+        // printer" no longer means anything - and left on, it would quietly catch
+        // every KOT and hide that the categories were never set. The switch is shown
+        // off and greyed, and the stored flag is NOT touched (see the save below): turn
+        // Department Wise Printer off again and the shop's old default is back as it was.
+        // Bill and barcode printers keep their Default exactly as before.
+        var defaultLocked = false
+        fun lockDefaultFor(name: String?) {
+            val lock = deptWiseOn && isKotName(name)
+            if (lock == defaultLocked) return
+            defaultLocked = lock
+            swDefault.isEnabled = !lock
+            swDefault.alpha = if (lock) 0.4f else 1f
+            tvDefaultState.alpha = if (lock) 0.6f else 1f
+            if (lock) {
+                swDefault.isChecked = false
+                tvDefaultState.text = "Off - Department Wise Printer is on"
+            } else {
+                // Back from KOT to Bill/Barcode: show this printer's own saved state.
+                swDefault.isChecked = existing?.isDefault ?: false
+                tvDefaultState.text = if (swDefault.isChecked) "Default" else "Not default"
+            }
+        }
         fun showCategoriesFor(name: String?) {
             tilKotCategories.visibility = if (deptWiseOn && isKotName(name)) View.VISIBLE else View.GONE
+            lockDefaultFor(name)
         }
 
         // The app's own dropdown (see Dropdowns.multiAdapter), "All" first and then
@@ -515,7 +554,9 @@ class OperatingPrinterFragment : DataTableFragment() {
                 else -> null
             }
 
-            val isDefault = swDefault.isChecked
+            // A locked Default (KOT printer, Department Wise Printer on) saves what was
+            // stored before, not the greyed-out "off" on screen - see lockDefaultFor.
+            val isDefault = if (defaultLocked) existing?.isDefault ?: false else swDefault.isChecked
             val paperMm = if (rb58mm.isChecked) 58 else 80
             PrinterEngine.save(
                 ctx, type, value,
