@@ -408,8 +408,19 @@ class OperatingPrinterFragment : DataTableFragment() {
         val actvKotCategories = view.findViewById<MaterialAutoCompleteTextView>(R.id.actvKotCategories)
         val deptWiseOn = departmentWisePrinterOn()
         val categoryDao = com.example.synergic_pos_offline.database.CategoryDao(ctx)
-        val allCategories = if (deptWiseOn) categoryDao.kotPrinterByCategory() else emptyList()
-        val otherPrinterNames = dao.getAll().associate { it.slNo to it.printerName }
+        // ONE CATEGORY, ONE KOT PRINTER. A category another KOT printer already serves
+        // (Soup and Thali on the first counter, say) is left out of this printer's
+        // list altogether, so it can never be ticked on two counters, or moved off
+        // one by accident. What is offered is every free category plus the ones this
+        // printer already has. A category still pointing at a printer that is no
+        // longer a KOT printer (deleted, or renamed to Bill/Barcode) counts as free.
+        val kotPrinterSlNos = dao.getAll().filter { it.printFlag.equals("K", ignoreCase = true) }
+            .map { it.slNo }.toSet()
+        val allCategories = if (deptWiseOn) {
+            categoryDao.kotPrinterByCategory().filter { (_, sl) ->
+                sl == null || sl == existing?.slNo || sl !in kotPrinterSlNos
+            }
+        } else emptyList()
         // Ticked = already printing on THIS printer.
         val chosenCategories = allCategories
             .filter { (_, sl) -> existing != null && sl == existing.slNo }
@@ -420,6 +431,7 @@ class OperatingPrinterFragment : DataTableFragment() {
         fun showCategoriesText() {
             actvKotCategories.setText(
                 when {
+                    allCategories.isEmpty() -> "None free - every category is on another KOT printer"
                     allChosen() -> "All"
                     else -> allCategories.filter { it.first.id in chosenCategories }
                         .joinToString(", ") { it.first.name }
@@ -460,10 +472,9 @@ class OperatingPrinterFragment : DataTableFragment() {
         // The app's own dropdown (see Dropdowns.multiAdapter), "All" first and then
         // every category. Each row says where the category prints now, so moving one
         // off another counter is a choice made knowingly rather than a surprise later.
-        val categoryLabels = listOf("All") + allCategories.map { (cat, sl) ->
-            val elsewhere = sl != null && sl != existing?.slNo
-            if (elsewhere) "${cat.name}  (now on ${otherPrinterNames[sl] ?: "another printer"})" else cat.name
-        }
+        // Only free categories and this printer's own reach this list (see above), so a
+        // plain name is enough. "All" means all of THOSE - never another counter's.
+        val categoryLabels = listOf("All") + allCategories.map { (cat, _) -> cat.name }
         val categoryAdapter =
             com.example.synergic_pos_offline.utils.Dropdowns.multiAdapter(ctx, categoryLabels) { position ->
                 if (position == 0) allChosen() else allCategories[position - 1].first.id in chosenCategories

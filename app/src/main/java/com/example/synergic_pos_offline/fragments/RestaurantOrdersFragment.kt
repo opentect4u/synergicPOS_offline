@@ -4421,9 +4421,11 @@ class RestaurantOrdersFragment : Fragment(), TitledScreen {
         if (order.completed) { toast("Table already billed — cannot add items"); return }
         val weighHere = picked.allowFraction &&
             com.example.synergic_pos_offline.utils.UsbScaleManager.isEnabled(requireContext())
-        // Rupee Wise Quantity on: the popup always opens, for its Amount (₹) box - the
-        // same rule as grocery. Adding 1 straight away would bill the wrong quantity.
-        if (directAddToCart && !weighHere && !rupeeWiseOn()) {
+        // Rupee Wise Quantity does not force the popup open - the same rule as grocery.
+        // Direct Add on: the dish goes on as 1, and the amount is put in by tapping its
+        // line in the cart (editCartLine's popup has the Amount box). Direct Add off:
+        // the popup opens, with the Amount box when Rupee Wise is on.
+        if (directAddToCart && !weighHere) {
             addToCart(picked, 1.0, picked.price)
             onAdded()
         } else {
