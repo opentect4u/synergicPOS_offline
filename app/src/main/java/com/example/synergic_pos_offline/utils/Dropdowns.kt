@@ -85,4 +85,35 @@ object Dropdowns {
 
             override fun getFilter(): Filter = everything
         }
+
+    /**
+     * A PICK-SEVERAL dropdown in the same exposed-menu look as [fill]: the same field,
+     * the same menu dropping under it, the same never-filtering list - only each row
+     * carries a tick, and [checked] says which are ticked.
+     *
+     * Ticking is the caller's job (see [OperatingPrinterFragment]'s KOT categories): an
+     * AutoCompleteTextView closes its menu on every pick, so the caller toggles the row
+     * it was handed, rewrites the field's summary and opens the menu again, which reads
+     * as one menu staying open while several rows are ticked.
+     */
+    fun multiAdapter(context: Context, labels: List<String>, checked: (Int) -> Boolean): ArrayAdapter<String> =
+        object : ArrayAdapter<String>(context, android.R.layout.simple_list_item_multiple_choice, labels) {
+            private val everything = object : Filter() {
+                override fun performFiltering(constraint: CharSequence?): FilterResults =
+                    FilterResults().apply { values = labels; count = labels.size }
+
+                override fun publishResults(constraint: CharSequence?, results: FilterResults?) =
+                    notifyDataSetChanged()
+
+                override fun convertResultToString(resultValue: Any?): CharSequence =
+                    resultValue?.toString().orEmpty()
+            }
+
+            override fun getFilter(): Filter = everything
+
+            override fun getView(position: Int, convertView: android.view.View?, parent: android.view.ViewGroup): android.view.View =
+                super.getView(position, convertView, parent).also { row ->
+                    (row as? android.widget.CheckedTextView)?.isChecked = checked(position)
+                }
+        }
 }

@@ -136,6 +136,7 @@ class SettingsFragment : Fragment() {
         return listOf(
             SettingEntry("Coupon Mode", "App Settings", app),
             SettingEntry("KOT", "App Settings", app),
+            SettingEntry("Department Wise Printer", "App Settings", app),
             SettingEntry("Table Merge", "App Settings", app),
             SettingEntry("Table Shift", "App Settings", app),
             SettingEntry("Table Split", "App Settings", app)

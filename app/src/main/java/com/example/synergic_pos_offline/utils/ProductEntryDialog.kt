@@ -102,7 +102,7 @@ object ProductEntryDialog {
         itemwiseDiscountActive: Boolean = false,
         discountPreTax: Boolean = true,
         /**
-         * App Settings' Rupee Wise Quantity (grocery): shows the Amount (₹) field, and
+         * App Settings' Rupee Wise Quantity (grocery and restaurant): shows the Amount (₹) field, and
          * the quantity is worked out from what the customer wants to spend. Off for
          * every other caller, which see the popup exactly as before.
          */
@@ -283,8 +283,11 @@ object ProductEntryDialog {
 
         /**
          * The quantity [amount] buys at [rate], or the reason it buys none. The rules:
-         *  - a unit sold whole (PCS, PKT...) must come out a whole number - ₹50 of soap
-         *    at ₹40 is 1.25 bars, which cannot be sold, so it is refused, not rounded;
+         *  - a unit with fractions OFF comes out in QUARTER steps - 0.25, 0.5, 0.75, 1,
+         *    1.25... Rice at ₹100/kg: ₹25 is 250 g and goes in, ₹50 is half a kilo, but
+         *    ₹26 (260 g) is refused, not rounded. A quarter (paav), a half and three
+         *    quarters are what a counter weighs out by hand without a fraction-enabled
+         *    unit; a figure like 0.26 means the unit really should allow fractions;
          *  - a weighed / measured unit is rounded to the field's 3 decimals (a gram,
          *    a millilitre) and must be at least 0.001 of the unit;
          *  - either way the line must come back to the amount asked for, to the paisa
@@ -302,12 +305,13 @@ object ProductEntryDialog {
                 if (t > 0.0) q *= amount / t
             }
             if (!product.allowFraction) {
-                val whole = Math.round(q).toDouble()
-                if (whole < 1.0 || kotlin.math.abs(lineTotal(rate, whole) - amount) > 0.01) {
-                    return null to "${money(amount)} is not a whole number of ${product.unit} at " +
-                        "${money(perUnit)} each - enter a multiple of ${money(perUnit)}"
+                val quarter = Math.round(q * 4) / 4.0
+                if (quarter < QUARTER || kotlin.math.abs(lineTotal(rate, quarter) - amount) > 0.01) {
+                    val perQuarter = lineTotal(rate, QUARTER)
+                    return null to "${money(amount)} is not a quarter ${product.unit} step at " +
+                        "${money(perUnit)} per ${product.unit} - enter a multiple of ${money(perQuarter)}"
                 }
-                return whole to null
+                return quarter to null
             }
             val rounded = java.math.BigDecimal(q).setScale(QTY_DECIMALS, java.math.RoundingMode.HALF_UP).toDouble()
             val smallest = Math.pow(10.0, -QTY_DECIMALS.toDouble())
@@ -486,7 +490,8 @@ object ProductEntryDialog {
             // An amount typed in is checked again here, against the rate as it stands
             // now - and a quantity it cannot make by the rules is NOT added: the popup
             // stays open with the reason under the field.
-            if (amountEntry && !etAmount.text.isNullOrBlank()) {
+            val fromAmount = amountEntry && !etAmount.text.isNullOrBlank()
+            if (fromAmount) {
                 if (applyAmount() == null) {
                     if (tilAmount.error.isNullOrBlank()) tilAmount.error = "Enter a valid amount"
                     toast(context, tilAmount.error.toString())
@@ -497,7 +502,10 @@ object ProductEntryDialog {
             when {
                 rate == null || rate <= 0 -> toast(context, "Enter a valid rate")
                 qty == null || qty <= 0 -> toast(context, "Enter a valid quantity")
-                !product.allowFraction && qty % 1.0 != 0.0 ->
+                // A quarter step worked out from the amount is allowed on a unit with
+                // fractions off (see qtyForAmount); a typed quantity stays whole-only.
+                !product.allowFraction && qty % 1.0 != 0.0 &&
+                    !(fromAmount && (qty * 4) % 1.0 == 0.0) ->
                     toast(context, "Whole quantity only for ${product.unit}")
                 else -> {
                     onConfirm(qty, rate)
@@ -534,6 +542,9 @@ object ProductEntryDialog {
      */
     /** The places the quantity field accepts - the same number [Quantity] prints. */
     const val QTY_DECIMALS = Quantity.DECIMALS
+
+    /** Rupee Wise Quantity's step on a unit with fractions off - a quarter (250 g of a kg). */
+    private const val QUARTER = 0.25
 
     /**
      * Stops a decimal field taking more than [max] places.

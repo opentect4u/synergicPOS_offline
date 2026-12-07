@@ -200,7 +200,7 @@
             </com.google.android.material.textfield.TextInputLayout>
         </LinearLayout>
 
-        <!-- Amount (₹) - App Settings' Rupee Wise Quantity, grocery only. Typing what
+        <!-- Amount (₹) - App Settings' Rupee Wise Quantity, grocery and restaurant. Typing what
              the customer wants to spend works the quantity out from the rate. Hidden
              unless ProductEntryDialog is opened with amountEntry = true. -->
         <com.google.android.material.textfield.TextInputLayout

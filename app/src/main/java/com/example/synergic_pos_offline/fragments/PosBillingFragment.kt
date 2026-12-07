@@ -1886,15 +1886,17 @@ class PosBillingFragment : Fragment(), TitledScreen {
                 .load().directAddToCart
         val weighHere = p.allowFraction &&
             com.example.synergic_pos_offline.utils.UsbScaleManager.isEnabled(requireContext())
-        // RUPEE WISE QUANTITY (App Settings, grocery): a tap opens the popup with its
-        // Amount (₹) field, Direct Add to Cart or not - selling by amount needs the
-        // amount, and adding 1 first would put the wrong quantity on the bill. Same
+        // RUPEE WISE QUANTITY (App Settings) only decides whether the popup carries
+        // the Amount (₹) box - it does NOT force the popup open. With Direct Add to
+        // Cart on, a tap still adds 1 straight away, and the amount is put in by
+        // tapping that line in the cart, whose popup has the box. With Direct Add off
+        // the tap opens the popup as always, with the box when this is on. Same
         // cache-then-table reading as Direct Add above; off unless switched on.
         val rupeeWiseOn = SettingsCache.value(requireContext(), "A", "Rupee Wise Quantity")
             ?.let { it == "1" }
             ?: com.example.synergic_pos_offline.database.AppSettingsDao(requireContext())
                 .load().rupeeWiseQuantity
-        if (!editing && directAddOn && !weighHere && !rupeeWiseOn) {
+        if (!editing && directAddOn && !weighHere) {
             // No running-count toast here: Direct Add to Cart's whole point is a fast,
             // silent tap-to-add, and a snackbar on every one of them undoes that -
             // the cart list itself already shows what was added.

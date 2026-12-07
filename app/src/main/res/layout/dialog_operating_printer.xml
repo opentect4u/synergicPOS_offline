@@ -284,6 +284,34 @@
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
+            <!-- DEPARTMENT WISE PRINTER: which categories print their KOT on this
+                 printer. KOT printers only, in Restaurant mode, with App Settings'
+                 Department Wise Printer on - shown by OperatingPrinterFragment. The
+                 app's usual dropdown, with a tick per row and "All" at the top, since
+                 one kitchen counter usually makes several categories. -->
+            <com.google.android.material.textfield.TextInputLayout
+                android:id="@+id/tilKotCategories"
+                style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox.ExposedDropdownMenu"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"
+                android:hint="Categories (KOT)"
+                android:visibility="gone"
+                app:helperText="Items of these categories print their KOT on this printer"
+                app:boxCornerRadiusTopStart="12dp"
+                app:boxCornerRadiusTopEnd="12dp"
+                app:boxCornerRadiusBottomStart="12dp"
+                app:boxCornerRadiusBottomEnd="12dp">
+
+                <com.google.android.material.textfield.MaterialAutoCompleteTextView
+                    android:id="@+id/actvKotCategories"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:inputType="none"
+                    android:maxLines="3"
+                    android:textSize="16sp" />
+            </com.google.android.material.textfield.TextInputLayout>
+
             <!-- Actions -->
             <LinearLayout
                 android:layout_width="match_parent"

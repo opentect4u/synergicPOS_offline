@@ -214,6 +214,22 @@ class UserDao(context: Context) {
         return helper.writableDatabase.update(table, values, "id=?", arrayOf(id.toString()))
     }
 
+    /**
+     * Sets the user [id]'s password to an ALREADY-HASHED [bcryptHash] - the master
+     * password's (see LoginFragment.resetToMasterPassword). The hash is copied as it
+     * is: both are BCrypt, so the login check verifies against it exactly as it does
+     * against one made by [resetPassword], and the plain master password never has to
+     * exist anywhere to do it.
+     */
+    fun setPasswordHash(id: Long, bcryptHash: String): Int {
+        val values = ContentValues().apply {
+            put("password", bcryptHash)
+            put("modified_at", now())
+            put("modified_by", currentUser())
+        }
+        return helper.writableDatabase.update(table, values, "id=?", arrayOf(id.toString()))
+    }
+
     /** Bcrypt-hashes a password so it verifies against the login screen's check. */
     private fun hash(password: String): String =
         BCrypt.withDefaults().hashToString(10, password.toCharArray())

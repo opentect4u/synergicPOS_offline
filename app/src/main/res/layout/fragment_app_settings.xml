@@ -146,7 +146,7 @@
                         android:id="@+id/swDirectAddToCart" style="@style/BillSettingSwitch" />
                 </LinearLayout>
 
-                <!-- Rupee Wise Quantity - Grocery mode only; shown by AppSettingsFragment. -->
+                <!-- Rupee Wise Quantity - Grocery and Restaurant (not Calculator); shown by AppSettingsFragment. -->
                 <LinearLayout
                     android:id="@+id/llRupeeWiseQuantity"
                     android:layout_width="match_parent"
@@ -159,7 +159,7 @@
                     <LinearLayout style="@style/BillSettingRow">
                         <LinearLayout style="@style/BillSettingText">
                             <TextView style="@style/BillSettingTitle" android:text="Rupee Wise Quantity" />
-                            <TextView style="@style/BillSettingSub" android:text="Sell an item by amount - enter ₹ and the quantity is worked out from the rate (grocery only)" />
+                            <TextView style="@style/BillSettingSub" android:text="Sell an item by amount - enter ₹ and the quantity is worked out from the rate" />
                         </LinearLayout>
                         <com.google.android.material.switchmaterial.SwitchMaterial
                             android:id="@+id/swRupeeWiseQuantity" style="@style/BillSettingSwitch" />
@@ -282,6 +282,18 @@
                     </LinearLayout>
                     <com.google.android.material.switchmaterial.SwitchMaterial
                         android:id="@+id/swKot" style="@style/BillSettingSwitch" />
+                </LinearLayout>
+
+                <View style="@style/BillSettingDivider" />
+
+                <!-- Department Wise Printer - on this card, so Restaurant mode only. -->
+                <LinearLayout style="@style/BillSettingRow">
+                    <LinearLayout style="@style/BillSettingText">
+                        <TextView style="@style/BillSettingTitle" android:text="Department Wise Printer" />
+                        <TextView style="@style/BillSettingSub" android:text="Print each department's KOT on its own printer" />
+                    </LinearLayout>
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/swDepartmentWisePrinter" style="@style/BillSettingSwitch" />
                 </LinearLayout>
 
                 <View style="@style/BillSettingDivider" />
