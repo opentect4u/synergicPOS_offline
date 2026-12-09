@@ -2935,7 +2935,10 @@ class BillReceiptRenderer(context: Context) {
         // pixels: a code resampled to fit comes off a thermal head as a grey smear
         // that no scanner reads.
         val sizePx = (UPI_QR_DP * ctx.resources.displayMetrics.density).toInt().coerceAtLeast(1)
-        val bitmap = UpiQr.bitmap(uri, sizePx) ?: return
+        // Lighter for print: the black shapes' outlines are pulled in slightly so the
+        // thermal head's heat spread does not print the code as a dark slab - see
+        // UpiQr.bitmap.
+        val bitmap = UpiQr.bitmap(uri, sizePx, lighterForPrint = true) ?: return
 
         target.setImageBitmap(bitmap)
         setIfPresent(view, R.id.tvUpiQrCaption, t("SCAN TO PAY"))

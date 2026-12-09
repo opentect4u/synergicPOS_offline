@@ -88,7 +88,7 @@ object UpiQr {
      * [sizePx], centred on a white ground of exactly [sizePx], so the caller can put
      * it in a fixed slot without rescaling it again.
      */
-    fun bitmap(content: String, sizePx: Int): Bitmap? = runCatching {
+    fun bitmap(content: String, sizePx: Int, lighterForPrint: Boolean = false): Bitmap? = runCatching {
         val hints = mapOf(
             EncodeHintType.ERROR_CORRECTION to ECC,
             EncodeHintType.CHARACTER_SET to "UTF-8",
@@ -106,15 +106,43 @@ object UpiQr {
         val side = maxOf(sizePx, drawn)
         val offset = (side - drawn) / 2
 
+        // LIGHTER FOR PRINT (the bill's QR only): the black shapes are thinned along
+        // their OUTLINE - every edge of a black module that borders a white one (or the
+        // quiet zone) is pulled in by [edge] pixels. A thermal head spreads heat into
+        // the dots around the ones it fires, so black areas print wider than drawn and
+        // the code comes out as a heavy, over-inked slab - what shops saw on their
+        // bills. Pulling the outlines in by about what the heat pushes them out leaves
+        // a printed code the weight it was drawn at.
+        //
+        // OUTLINES ONLY, not a gutter round every module. A gutter would also cut
+        // white lines through the solid parts - the three corner finder squares a
+        // scanner locks onto first among them - and a reader tested that way failed
+        // to find the code. Here an edge shared by two black modules stays solid, so
+        // every shape stays one piece and only its border moves; scanners sample module
+        // centres, which are untouched. Needs 4+ pixels a module to have an edge to
+        // spare; below that it is drawn solid as before. The on-screen QR (checkout)
+        // is not a thermal print and keeps full modules.
+        val edge = if (lighterForPrint && scale >= PRINT_EDGE_MIN_SCALE) PRINT_EDGE_PX else 0
+        fun dark(x: Int, y: Int) = x in 0 until modules && y in 0 until modules && matrix.get(x, y)
+
         val pixels = IntArray(side * side) { Color.WHITE }
         for (y in 0 until modules) {
             for (x in 0 until modules) {
                 if (!matrix.get(x, y)) continue
+                // Bottom and right outlines only. The head's heat carries forward into
+                // the next dot line, so black grows DOWN the paper, and a little
+                // sideways; trimming those two sides takes back that growth while
+                // keeping every module at least (scale - 1) wide and tall. Trimming all
+                // four sides was tried and made small codes too thin for a reader.
+                val l = 0
+                val t = 0
+                val r = if (edge > 0 && !dark(x + 1, y)) edge else 0
+                val b = if (edge > 0 && !dark(x, y + 1)) edge else 0
                 val top = offset + y * scale
                 val left = offset + x * scale
-                for (dy in 0 until scale) {
+                for (dy in t until scale - b) {
                     val row = (top + dy) * side + left
-                    for (dx in 0 until scale) pixels[row + dx] = Color.BLACK
+                    for (dx in l until scale - r) pixels[row + dx] = Color.BLACK
                 }
             }
         }
@@ -210,6 +238,16 @@ object UpiQr {
      * reliably here without spending the width.
      */
     private const val QUIET_ZONE_MODULES = 2
+
+    /**
+     * Pixels each outline is pulled in by on a printed bill's QR - see [bitmap]. One
+     * pixel, not a share of the module: a proportional trim (15%) left small single
+     * modules too thin and a QR reader stopped finding the code at some sizes.
+     */
+    private const val PRINT_EDGE_PX = 1
+
+    /** Modules narrower than this many pixels are drawn solid - too small to trim. */
+    private const val PRINT_EDGE_MIN_SCALE = 5
 
     /** Longest edge an uploaded image is read at - enough detail to decode, small
      *  enough that a 12MP photo of a shop counter is not held whole to do it. */
