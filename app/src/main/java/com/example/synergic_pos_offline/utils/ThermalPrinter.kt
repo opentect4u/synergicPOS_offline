@@ -167,13 +167,15 @@ object ThermalPrinter {
         // Only the HOP-E801 on USB may print a bill - see [ApprovedPrinter]. A bill
         // printer not on USB is turned away here, without connecting to it at all. KOT
         // and barcode printers are not locked.
-        if (ApprovedPrinter.ENABLED && config.isLocked && !config.isUsb) {
-            val refusal = ApprovedPrinter.refusal(ApprovedPrinter.Identity(config.connection.uppercase()))
-            PrintLog.d(context, TAG, "refused: $refusal")
-            copy.recycle()
-            onResult(Result.Failure(refusal))
-            return
-        }
+        // TEST: bill printer lock commented out so a bill prints on every printer.
+        // Uncomment to restore the HOP-E801-on-USB-only rule.
+        // if (ApprovedPrinter.ENABLED && config.isLocked && !config.isUsb) {
+        //     val refusal = ApprovedPrinter.refusal(ApprovedPrinter.Identity(config.connection.uppercase()))
+        //     PrintLog.d(context, TAG, "refused: $refusal")
+        //     copy.recycle()
+        //     onResult(Result.Failure(refusal))
+        //     return
+        // }
 
         // A USB printer cannot be opened until the user has allowed this app to talk
         // to that device, and the prompt that asks is Android's own - it needs a live
@@ -492,13 +494,14 @@ object ThermalPrinter {
         runCatching { Print.PortClose() }
         openPort = null
         PrintLog.d(context, TAG, "printing through the POS printer SDK")
-        if (ApprovedPrinter.ENABLED && config.isLocked) {
-            val identity = ApprovedPrinter.identify(context, config)
-            PrintLog.d(context, TAG, "printer identity: $identity")
-            if (!ApprovedPrinter.accepts(identity)) {
-                return Attempt(Result.Failure(ApprovedPrinter.refusal(identity)), retryable = false)
-            }
-        }
+        // TEST: bill printer lock commented out - uncomment to restore.
+        // if (ApprovedPrinter.ENABLED && config.isLocked) {
+        //     val identity = ApprovedPrinter.identify(context, config)
+        //     PrintLog.d(context, TAG, "printer identity: $identity")
+        //     if (!ApprovedPrinter.accepts(identity)) {
+        //         return Attempt(Result.Failure(ApprovedPrinter.refusal(identity)), retryable = false)
+        //     }
+        // }
         val scaled = scaleToPaper(receipt, config.paperDots)
         return try {
             val (result, retryable) = PosSdkPrinter.send(context, scaled, config)
@@ -637,13 +640,14 @@ object ThermalPrinter {
             // Only the printer this software is sold with may print - see [ApprovedPrinter].
             // Asked once per connection: a reused Bluetooth port was checked when it opened.
             // Nothing of the bill has been sent yet, so a refused printer prints nothing.
-            if (ApprovedPrinter.ENABLED && config.isLocked && !reusing) {
-                val identity = ApprovedPrinter.identify(context, config)
-                PrintLog.d(context, TAG, "printer identity: $identity")
-                if (!ApprovedPrinter.accepts(identity)) {
-                    return Attempt(Result.Failure(ApprovedPrinter.refusal(identity)), retryable = false)
-                }
-            }
+            // TEST: bill printer lock commented out - uncomment to restore.
+            // if (ApprovedPrinter.ENABLED && config.isLocked && !reusing) {
+            //     val identity = ApprovedPrinter.identify(context, config)
+            //     PrintLog.d(context, TAG, "printer identity: $identity")
+            //     if (!ApprovedPrinter.accepts(identity)) {
+            //         return Attempt(Result.Failure(ApprovedPrinter.refusal(identity)), retryable = false)
+            //     }
+            // }
 
             if (config.selfTest) {
                 Print.printSelf()
@@ -829,7 +833,8 @@ object ThermalPrinter {
         // Under the printer lock a Bluetooth BILL printer is never printed to - see
         // [ApprovedPrinter] - so there is no connection worth making ahead of time.
         // A KOT one is not locked and is warmed up as before.
-        if (ApprovedPrinter.ENABLED && config.isLocked) return
+        // TEST: bill printer lock commented out - uncomment to restore.
+        // if (ApprovedPrinter.ENABLED && config.isLocked) return
         val key = "${config.connection}:${config.ip}"
         if (openPort == key) return
         val now = android.os.SystemClock.elapsedRealtime()

@@ -290,8 +290,11 @@ class OperatingPrinterFragment : DataTableFragment() {
         // its device picker below instead of a plain dropdown list.
         actvBt.setOnClickListener { showBluetoothPickerDialog(actvBt) }
         actvUsb.setOnClickListener {
-            val isBill = etName.text?.toString()?.trim().equals("Bill", ignoreCase = true)
-            showUsbPickerDialog(actvUsb, approvedOnly = isBill)
+            // TEST: bill printer lock commented out - every USB printer is listed for Bill.
+            // Uncomment the two lines below (and remove the plain call) to restore.
+            // val isBill = etName.text?.toString()?.trim().equals("Bill", ignoreCase = true)
+            // showUsbPickerDialog(actvUsb, approvedOnly = isBill)
+            showUsbPickerDialog(actvUsb)
         }
 
         // Toggles which address field is shown for the chosen combo's connection type.
@@ -366,7 +369,8 @@ class OperatingPrinterFragment : DataTableFragment() {
             etName.error = null
             tilCombo.isEnabled = true
             offerCombosFor(name)
-            if (PRINTER_NAMES[name] == "BILL" && lockToBillUsb()) return@setOnItemClickListener
+            // TEST: bill printer lock commented out - Bill can pick any connection.
+            // if (PRINTER_NAMES[name] == "BILL" && lockToBillUsb()) return@setOnItemClickListener
             // A combo already picked for another purpose no longer fits the name.
             if (actvCombo.text?.toString()?.trim() !in comboOptions) {
                 actvCombo.setText("", false)
@@ -389,7 +393,8 @@ class OperatingPrinterFragment : DataTableFragment() {
         if (initialType == "USB") prefillUsbField(actvUsb, existing?.value)
         // An existing Bill printer opens fixed to USB as well - one saved on WiFi/LAN
         // before the lock could never print, so it is moved over and asks for the device.
-        if (existing?.printerName?.trim().equals("Bill", ignoreCase = true)) lockToBillUsb()
+        // TEST: bill printer lock commented out - uncomment to restore.
+        // if (existing?.printerName?.trim().equals("Bill", ignoreCase = true)) lockToBillUsb()
         if ((existing?.paperMm ?: OperatingPrinterDao.DEFAULT_PAPER_MM) == 58) rb58mm.isChecked = true else rb80mm.isChecked = true
         swDefault.isChecked = existing?.isDefault ?: false
         tvDefaultState.text = if (swDefault.isChecked) "Default" else "Not default"
