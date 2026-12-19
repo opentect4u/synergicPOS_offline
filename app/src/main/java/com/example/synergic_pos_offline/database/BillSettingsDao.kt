@@ -160,7 +160,7 @@ class BillSettingsDao(context: Context) {
          * every reprint rather than stored per bill, so this decides only whether to
          * show them, the same way.
          */
-        val showUserDetails: Boolean = true,
+        val showUserDetails: Boolean = false,
         val totalAmountFontSize: FontSize = FontSize.REGULAR,
         /**
          * The layout a bill prints in, until a till chooses otherwise.

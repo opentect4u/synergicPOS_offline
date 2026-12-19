@@ -107,7 +107,7 @@ class GeneralSettingsDao(context: Context) {
 
     /** The general-settings configuration with defaults. */
     data class GeneralSettings(
-        val mode: Mode = Mode.GROCERY,
+        val mode: Mode = DEFAULT_MODE,
         val saleReturn: Boolean = false,
         val returnMode: ReturnMode = ReturnMode.BILL_WISE,
         /** Only meaningful under [ReturnMode.BILL_WISE] - see [ReturnMode]. */
@@ -429,6 +429,14 @@ class GeneralSettingsDao(context: Context) {
     private fun now(): String = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
 
     companion object {
+        /**
+         * The mode a till is in before anyone has chosen one - a new installation, or a
+         * first login with nothing saved. Restaurant. Read by [GeneralSettings] and by
+         * [com.example.synergic_pos_offline.utils.SettingsCache], which sees raw rows
+         * and so has to know the same answer when there are none.
+         */
+        val DEFAULT_MODE: Mode = Mode.RESTAURANT
+
         private const val KEY_MODE = "Mode"
         private const val KEY_SALE_RETURN = "Sale Return"
         private const val KEY_SALE_RETURN_DAYS = "Sale Return Days"

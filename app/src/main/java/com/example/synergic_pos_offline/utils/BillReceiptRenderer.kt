@@ -770,7 +770,7 @@ class BillReceiptRenderer(context: Context) {
             // store_id is still read and scopes the header/footer lines below
             // regardless of this switch - which store a shop with more than one is
             // billing from is not part of what User Details decides.
-            val showUserDetails = runCatching { BillSettingsDao(ctx).load().showUserDetails }.getOrDefault(true)
+            val showUserDetails = runCatching { BillSettingsDao(ctx).load().showUserDetails }.getOrDefault(false)
             var headerStoreId: Long? = null
             db.query(
                 DatabaseHelper.Tables.MD_REGISTRATION,
@@ -1596,7 +1596,16 @@ class BillReceiptRenderer(context: Context) {
             }
             // No modes passed: whether the code prints is the setting's business and
             // not the payment mode's - see renderUpiQr.
-            renderUpiQr(view, payable, billNumber)
+            //
+            // The amount IS the payment mode's business on a split, though: the code
+            // quotes only the ONLINE part still to be paid by phone, not the bill -
+            // a code for the full total would collect the cash and card parts twice.
+            val onlinePart = if (modes.size > 1) {
+                modes.filter { it.first.trim().equals("ONLINE", ignoreCase = true) && it.second > 0.0 }
+                    .sumOf { it.second }
+                    .takeIf { it > 0.0 }
+            } else null
+            renderUpiQr(view, onlinePart ?: payable, billNumber)
 
             renderFixedLines(
                 db, view, R.id.llBillFooterLines,

@@ -271,7 +271,7 @@ class GeneralSettingsFragment : Fragment(), TitledScreen {
                 ReturnMode.ITEM_WISE else ReturnMode.BILL_WISE
             val daysApply = swSaleReturn.isChecked && returnMode == ReturnMode.BILL_WISE
             val days = if (daysApply) etSaleReturnDays.text?.toString()?.toIntOrNull() ?: 0 else 0
-            val modeVal = Mode.fromStored(actMode.text?.toString()) ?: Mode.GROCERY
+            val modeVal = Mode.fromStored(actMode.text?.toString()) ?: GeneralSettingsDao.DEFAULT_MODE
 
             val isMultipleRate = rgItemRate.checkedRadioButtonId == R.id.rbItemRateMultiple
             val itemRateVal = if (isMultipleRate) ItemRate.MULTIPLE else ItemRate.SINGLE

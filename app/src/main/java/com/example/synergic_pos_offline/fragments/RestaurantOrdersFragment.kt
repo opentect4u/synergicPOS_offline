@@ -4758,15 +4758,18 @@ class RestaurantOrdersFragment : Fragment(), TitledScreen {
         // disagree about what the operator had already chosen - and the mode the
         // picker showed was the one it had decided for itself, not the one in force.
         // Reflecting it means the band always reports before it collects.
-        segMode.check(
-            when (view?.findViewById<com.google.android.material.button.MaterialButtonToggleGroup>(
-                R.id.segOrderType
-            )?.checkedButtonId) {
-                R.id.btnTakeAway -> R.id.btnModeTakeAway
-                R.id.btnQsr -> R.id.btnModeQsr
-                else -> R.id.btnModeDineIn
-            }
-        )
+        //
+        // THAT MIRRORING IS WITHDRAWN: THE PICKER ALWAYS OPENS ON DINE IN.
+        //
+        // The picker is raised on its own after a KOT is sent, a bill is settled or the
+        // screen is opened, and by then the page behind may still be sitting on Take
+        // Away or QSR from the order just finished. Mirroring that lit Take Away/QSR on
+        // the band while the grid underneath listed dine-in tables - a band and a plan
+        // that contradicted each other, with the wrong button shown as chosen. The grid
+        // here is always the dine-in floor, so the band says Dine In; Take Away and QSR
+        // are still one tap away and start their order when pressed. (Picker is only
+        // ever shown when Dine In is enabled - see the guard at the top.)
+        segMode.check(R.id.btnModeDineIn)
         // The band offers the same three modes as the page behind it, so it hides the
         // same ones. Without this a shop that had switched its counter off would still
         // be offered Take Away here - the one place the choice is most likely to be

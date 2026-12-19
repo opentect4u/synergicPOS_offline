@@ -177,8 +177,7 @@ class BulkUploadProductFragment : Fragment(), TitledScreen {
             // app's data cleared - in which case this is no longer a folder we hold,
             // and asking again is the only way back.
             if (!stillGranted(uri)) {
-                toast("That folder is no longer shared with the app - pick it again")
-                pickImageFolder.launch(null)
+                folderNotFound(uri)
                 return
             }
             previewImages(ProductImageImporter.Source.Tree(uri))
@@ -201,6 +200,30 @@ class BulkUploadProductFragment : Fragment(), TitledScreen {
         }
     }
 
+    /**
+     * The remembered folder is gone (deleted, renamed, or its grant revoked).
+     *
+     * The stale path is forgotten - from the box and from the saved setting - so it
+     * is not offered again on every visit, and the operator goes straight to the
+     * folder picker to name a new one instead of being left with a path that can
+     * never work.
+     */
+    private fun folderNotFound(uri: Uri?) {
+        if (uri != null) {
+            runCatching {
+                requireContext().contentResolver.releasePersistableUriPermission(
+                    uri, android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+        }
+        com.example.synergic_pos_offline.database.AppSettingsDao(requireContext())
+            .put(KEY_IMAGE_FOLDER, "")
+        imagePath.setText("")
+        imagePath.tag = null
+        toast("The saved image folder was not found - please select a new folder")
+        pickImageFolder.launch(null)
+    }
+
     /** Whether this app still holds the read grant on [uri]. */
     private fun stillGranted(uri: Uri): Boolean =
         requireContext().contentResolver.persistedUriPermissions
@@ -215,6 +238,10 @@ class BulkUploadProductFragment : Fragment(), TitledScreen {
      */
     private fun previewImages(source: ProductImageImporter.Source) {
         val ctx = requireContext()
+        if (!ProductImageImporter.exists(ctx, source)) {
+            folderNotFound((source as? ProductImageImporter.Source.Tree)?.uri)
+            return
+        }
         val preview = ProductImageImporter.preview(ctx, source)
 
         preview.error?.let {

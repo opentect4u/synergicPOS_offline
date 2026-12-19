@@ -45,6 +45,9 @@ object CouponPrinter {
      */
     private const val BOTTOM_MARGIN_DP = 20f
 
+    /** Fixed blank lines fed under every coupon, on top of [BOTTOM_MARGIN_DP]. */
+    private const val EXTRA_FEED_LINES = 2
+
     /** One line of a coupon: what to hand over, and how much of it. */
     data class Line(val name: String, val quantity: Double)
 
@@ -251,7 +254,11 @@ object CouponPrinter {
 
         val padX = width * 0.04f
         val padTop = width * 0.04f
-        val padBottom = width * 0.10f + PrintType.dots(BOTTOM_MARGIN_DP)
+        // Two blank lines of the pitch the coupon is set in, on top of the margin -
+        // the same fixed feed the KOT gets (see KotPrinter.EXTRA_FEED_LINES).
+        val feedLine = item.descent() - item.ascent()
+        val padBottom = width * 0.10f + PrintType.dots(BOTTOM_MARGIN_DP) +
+            EXTRA_FEED_LINES * feedLine
         val gap = width * 0.012f
 
         fun t(text: String) = PrintLanguage.tr(language, text)

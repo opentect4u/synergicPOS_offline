@@ -103,6 +103,28 @@ object ProductImageImporter {
     const val NAMES_LISTED = 8
 
     /**
+     * Whether the folder [source] names is still there.
+     *
+     * Told apart from "the folder is empty" on purpose: a remembered folder that was
+     * deleted or renamed reads as no files at all, and the operator would be told the
+     * folder is empty and left with a path in the box that can never work again. A
+     * folder that is gone has to send them back to choose another.
+     */
+    fun exists(context: Context, source: Source): Boolean = when (source) {
+        is Source.Dir -> File(source.path).isDirectory
+        is Source.Tree -> try {
+            val root = DocumentsContract.buildDocumentUriUsingTree(
+                source.uri, DocumentsContract.getTreeDocumentId(source.uri)
+            )
+            context.contentResolver.query(
+                root, arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID), null, null, null
+            )?.use { it.moveToFirst() } ?: false
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
      * Reads the folder and says what an import would do, without doing any of it.
      *
      * Cheap on purpose: a file's bytes are opened only far enough to learn its size,

@@ -106,7 +106,7 @@ object DefaultSettings {
         customerAddressPrinting = false,
         totalAmountFontSize = BillSettingsDao.FontSize.REGULAR,
         billFormat = BillSettingsDao.BillFormat.CLASSIC,
-        showUserDetails = true
+        showUserDetails = false
     )
 
     /** The width the Print Template preview is drawn at - 3 inch. */

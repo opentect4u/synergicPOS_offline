@@ -91,7 +91,14 @@ object SettingsCache {
     /** Reads a single cached value by type + name, or null. */
     fun value(context: Context, type: String, name: String): String? {
         val chunk = chunk(context, type)
-        if (!chunk.has(name) || chunk.isNull(name)) return null
+        if (!chunk.has(name) || chunk.isNull(name)) {
+            // Nothing saved yet (fresh install, first login): the mode is the default
+            // one, not "unknown" - every screen branches on it, and null would read as
+            // Grocery there while the settings screen said Restaurant.
+            return if (type == "G" && name == "Mode") {
+                com.example.synergic_pos_offline.database.GeneralSettingsDao.DEFAULT_MODE.code
+            } else null
+        }
         return chunk.optString(name)
     }
 
